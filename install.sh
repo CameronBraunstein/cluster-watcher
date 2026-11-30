@@ -337,6 +337,12 @@ if [[ "${ADD_TO_PATH}" -eq 1 ]]; then
     [[ ! -e "${requested_profile}" || -f "${requested_profile}" ]] || fail "shell profile is not a regular file: ${requested_profile}"
 fi
 
+# The build can contain a virtualenv, pip cache, and PyInstaller intermediates.
+# Remove them after a successful install, a failed step, or an interrupt.
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cluster-watcher-install.XXXXXX")"
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then
     build_from_source "${ARTIFACT_NAME}"

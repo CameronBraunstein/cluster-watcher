@@ -7,7 +7,7 @@ import sys
 import tomllib
 
 from .compute import parse_gpu_profiles
-from .models import Machine
+from .models import DirectHostHardware, Machine
 from .platforms import standalone_default_config
 from .ssh import parse_control_persist
 
@@ -26,6 +26,46 @@ def _load_toml(path: Path) -> dict[str, object]:
         raise ValueError(f"invalid TOML in {path}: {exc}") from exc
 
 
+def _parse_host_profiles(data: dict[str, object]) -> dict[str, dict[str, DirectHostHardware]]:
+    """Read declared direct-host hardware, keyed by cluster and SSH host."""
+    raw_profiles = data.get("host_profile", [])
+    if not isinstance(raw_profiles, list):
+        raise ValueError("[[host_profile]] must be an array of tables")
+    profiles: dict[str, dict[str, DirectHostHardware]] = {}
+    for index, raw in enumerate(raw_profiles, start=1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"host profile #{index} must be a table")
+        cluster = raw.get("cluster")
+        host = raw.get("host")
+        cpu_threads = raw.get("cpu_threads")
+        gpu_count = raw.get("gpu_count")
+        gpu_model = raw.get("gpu_model")
+        if (
+            not isinstance(cluster, str) or not cluster.strip()
+            or not isinstance(host, str) or not host.strip()
+            or set(raw) - {"cluster", "host", "cpu_threads", "gpu_count", "gpu_model"}
+            or (cpu_threads is None and gpu_count is None)
+            or (cpu_threads is not None and (
+                not isinstance(cpu_threads, int) or isinstance(cpu_threads, bool) or cpu_threads < 1
+            ))
+            or (gpu_count is not None and (
+                not isinstance(gpu_count, int) or isinstance(gpu_count, bool) or gpu_count < 0
+            ))
+            or (gpu_model is not None and (
+                not isinstance(gpu_model, str) or not gpu_model.strip() or gpu_count in (None, 0)
+            ))
+        ):
+            raise ValueError(f"host profile #{index} is incomplete or invalid")
+        cluster = cluster.strip()
+        host = host.strip()
+        if host in profiles.setdefault(cluster, {}):
+            raise ValueError(f"duplicate host profile for {cluster!r}/{host!r}")
+        profiles[cluster][host] = DirectHostHardware(
+            host, cpu_threads, gpu_count, gpu_model.strip() if gpu_model is not None else None,
+        )
+    return profiles
+
+
 def load_config(path: Path) -> list[Machine]:
     """Read, validate, and return visible machines from ``clusters.toml``.
 
@@ -37,6 +77,7 @@ def load_config(path: Path) -> list[Machine]:
     raw_machines = data.get("machine")
     if not isinstance(raw_machines, list) or not raw_machines:
         raise ValueError("configuration needs at least one [[machine]] entry")
+    host_profiles = _parse_host_profiles(data)
     machines: list[Machine] = []
     names: set[str] = set()
     for index, raw in enumerate(raw_machines, start=1):
@@ -107,6 +148,14 @@ def load_config(path: Path) -> list[Machine]:
                 f"direct cluster {name!r} requires SSH keys or an agent; "
                 "interactive_auth is not supported for member hosts"
             )
+        if "direct_hosts" in raw:
+            raise ValueError(f"machine {name!r} uses obsolete direct_hosts; use [[host_profile]] instead")
+        declared_hosts = host_profiles.pop(name, {})
+        if declared_hosts and scheduler != "direct":
+            raise ValueError(f"host profiles for machine {name!r} require scheduler=direct")
+        if any(host not in hosts for host in declared_hosts):
+            raise ValueError(f"host profiles for machine {name!r} must name configured hosts")
+        direct_hardware = tuple(declared_hosts[host] for host in hosts if host in declared_hosts)
         control_persist = raw.get("control_persist", "8h")
         if not isinstance(control_persist, str) or not control_persist.strip():
             raise ValueError(f"machine {name!r} has an invalid control_persist value")
@@ -163,10 +212,13 @@ def load_config(path: Path) -> list[Machine]:
                     hosts=hosts if isinstance(raw_host, list) else (),
                     submission_host=submission_host,
                     scheduler=scheduler,
+                    direct_hardware=direct_hardware,
                 )
             )
     if not machines:
         raise ValueError("configuration needs at least one machine without hidden=true")
+    if host_profiles:
+        raise ValueError(f"host profiles refer to unknown cluster {next(iter(host_profiles))!r}")
     group_usernames: dict[str, str] = {}
     for machine in machines:
         if machine.credential_group is None:

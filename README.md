@@ -25,6 +25,13 @@ curl -fsSL https://raw.githubusercontent.com/CameronBraunstein/cluster-watcher/m
 
 Open a new terminal after installation. On Windows, use the [PowerShell installer](#other-install-options). The [release page](https://github.com/CameronBraunstein/cluster-watcher/releases) lists supported operating systems and architectures.
 
+The Linux/macOS installer builds or downloads into a temporary
+`cluster-watcher-install.*` directory and removes it on success, failure, or a
+normal interrupt. A forced termination or machine crash can leave an older
+directory behind. If no installation is running, inspect your own matching
+directories in `${TMPDIR:-/tmp}` and remove stale ones; the installed command
+and `clusters.toml` are stored elsewhere.
+
 ### 2. Describe your clusters
 
 ```bash
@@ -148,7 +155,50 @@ name = "lab"
 scheduler = "direct"
 host = ["gpu-a.example.org", "gpu-b.example.org"]
 username = "alex"
+
+[[host_profile]]
+cluster = "lab"
+host = "gpu-a.example.org"
+gpu_count = 1
+gpu_model = "NVIDIA GeForce RTX 4090"
+cpu_threads = 28
+
+[[host_profile]]
+cluster = "lab"
+host = "gpu-b.example.org"
+gpu_count = 1
+gpu_model = "NVIDIA GeForce RTX 4090"
+cpu_threads = 28
+
+[[profile]]
+cluster = "lab"
+name = "NVIDIA GeForce RTX 4090"
+aliases = ["rtx 4090", "rtx4090"]
+vram_gb = 24
+fp16_bf16_tensor_tflops = 165.2
 ```
+
+An optional `[[host_profile]]` entry declares hardware for one host in a
+`scheduler = "direct"` cluster. Add another entry for each host you want to
+describe; hosts with the same GPU model share one cluster-scoped `[[profile]]`.
+Use
+`gpu_count` (zero or greater), `gpu_model` (when GPUs are present), and
+`cpu_threads` (logical CPUs). Cluster Status shows these specs beside the host
+in the terminal, browser, and VS Code sidebar. They are **static descriptions**:
+Cluster Watcher does not infer how many are free or reserve them when a direct
+job starts. Omit any value you cannot verify. For example, `nvidia-smi` can
+report GPU models, while `nproc --all` reports logical CPU count; a PCI device
+listing can identify a GPU model even when its driver is unavailable.
+The matching `[[profile]]` supplies per-GPU VRAM and theoretical throughput
+for the same compact spec line used by scheduled partitions. The RTX 4090
+example uses NVIDIA's published 24 GB and dense BF16 Tensor throughput with
+FP32 accumulation; actual application speed varies.
+See the [NVIDIA Ada GPU architecture whitepaper](https://images.nvidia.com/aem-dam/Solutions/geforce/ada/nvidia-ada-gpu-architecture.pdf).
+
+Direct host cards use the same GPU and node bar layout as scheduled partition
+cards. Their bars are gray and show `?/N Free`: `N` is the declared hardware
+count, while the free count is unknown. The card shows the number of tracked
+running direct jobs, but those jobs do not reserve the declared hardware.
 
 Put the script in a directory that already exists on the selected remote host, then run:
 

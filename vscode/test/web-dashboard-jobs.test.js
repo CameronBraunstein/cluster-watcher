@@ -18,6 +18,27 @@ function browserJobRefresh() {
   return context;
 }
 
+test('browser direct host cards show declared hardware without calling it free capacity', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const helpersStart = source.indexOf('function unknownCapacityBar(');
+  const helpersEnd = source.indexOf('function partitionView(', helpersStart);
+  const start = source.indexOf('const clusterDisclosure = new Map();');
+  const end = source.indexOf('let refreshTimer', start);
+  assert.ok(helpersStart >= 0 && helpersEnd > helpersStart && start >= 0 && end > start);
+  const context = { escapeHtml: String, compactGpuName: String, clusterJobRatio: () => '' };
+  vm.runInNewContext(`${source.slice(helpersStart, helpersEnd)}\n${source.slice(start, end)}\nglobalThis.clusterView = clusterView;`, context);
+  const html = context.clusterView({ name: 'wks', scheduler: 'direct', username: 'alice', host: 'gpu-a' }, [], {
+    direct_members: [{ name: 'gpu-a', running: 1,
+      hardware: { gpu_count: 1, gpu_model: 'RTX 4090', cpu_threads: 28,
+        gpu_profile: { name: 'NVIDIA GeForce RTX 4090', vram_gb: 24, fp16_bf16_tensor_tflops: 165.2 } } }],
+  });
+  assert.match(html, /RTX 4090.*24 GB.*165\.2 TFLOPS\/s.*28 threads/);
+  assert.match(html, /Direct SSH · fair share not applicable/);
+  assert.match(html, /class="unknown" style="width:100%"/);
+  assert.match(html, /\?\/1 Free/);
+  assert.doesNotMatch(html, /0\/1 Free/);
+});
+
 test('browser cluster bar links failed dependencies in a light gray leftmost segment', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
   const start = source.indexOf('function clusterJobRatio(summary)');

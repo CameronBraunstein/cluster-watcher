@@ -68,6 +68,12 @@ expand an offline placeholder manually.
   its absolute path if the extension host has not picked up the new `PATH`.
 
 **My Jobs** uses collapsible state groups instead of terminal-style banners.
+For direct SSH clusters, each host uses the partition-card layout. Its spec
+line shows declared GPU model and CPU threads, plus VRAM and throughput when a
+matching GPU profile exists. Gray GPU and node bars show `?/N Free` because
+the free count is unknown without a scheduler; the card also shows the tracked
+running-job count. These are hardware specs, not reservations; see the
+[direct SSH configuration example](../README.md#run-a-script-on-an-ssh-host-without-a-scheduler).
 On first startup, the service can be running before its first Slurm collection
 finishes. During that interval, offline **My Jobs**, **Cluster Status**, and
 status-bar views show **Loading** rather than start-service controls. The extension

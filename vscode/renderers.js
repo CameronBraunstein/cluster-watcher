@@ -371,7 +371,7 @@ body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode
 .dependency-icon{display:inline-block;margin-left:2px;font-family:system-ui,sans-serif;font-weight:700;cursor:help}.dependency-icon.waiting{font-weight:400}.dependency-icon.satisfied{color:var(--cluster-watcher-green)}.dependency-icon.failed{color:var(--vscode-errorForeground)}
 .priority-context{display:flex;align-items:center;gap:5px;margin-top:6px;min-width:0}.priority-gauge{display:flex;align-items:center;flex:1 1 auto;min-width:54px;max-width:150px;cursor:help}.priority-track{position:relative;display:block;flex:1 1 auto;height:4px;border-radius:3px;background:linear-gradient(90deg,var(--vscode-editorError-foreground),var(--vscode-descriptionForeground) 50%,var(--cluster-watcher-green))}.priority-marker{position:absolute;top:-3px;width:2px;height:10px;transform:translateX(-1px);background:var(--vscode-foreground);box-shadow:0 0 0 1px var(--vscode-sideBar-background)}.priority-prominent{margin-top:5px}.priority-prominent .priority-track{height:6px}.priority-prominent .priority-marker{top:-3px;height:12px}.card[open] .card-summary-progress>.priority-prominent{display:none}.priority-help{color:var(--vscode-descriptionForeground);font-size:.8em;cursor:help}
 .partition-card{padding:5px;container-type:inline-size}.partition-title{align-items:center;flex-wrap:wrap;gap:4px 7px}.partition-title>.name{flex:0 1 auto;margin-right:auto}.partition-title>.launchability{flex:0 0 auto;margin-left:0}.partition-specs{display:block;margin-top:3px;font-size:.72em;white-space:normal;overflow-wrap:anywhere}.gpu-model,.vram-spec,.thread-spec{cursor:help}.partition-availability{display:flex;align-items:center;gap:0;margin-top:4px;font-size:.72em}.partition-availability-label{box-sizing:border-box;flex:0 0 36px;width:36px;padding-right:2px;color:var(--vscode-descriptionForeground);text-align:left;white-space:nowrap}.partition-availability>.availability-cell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);column-gap:2px;flex:1 1 auto;min-width:0}.partition-availability .availability-cell>.availability{width:100%;min-width:0}.partition-availability .availability-count{width:max-content;min-width:min(var(--availability-count-width),45cqw);max-width:100%;overflow:hidden;text-overflow:ellipsis}.times dd>.availability-cell{justify-content:flex-end}
-.direct-member-card{font-size:.78em}.direct-member-card .direct-member-name{font-weight:600;overflow-wrap:anywhere}.direct-member-card .muted{margin-top:2px}
+.direct-member-card .direct-unknown{display:block;height:100%;background:color-mix(in srgb,var(--vscode-foreground) 28%,transparent)}.direct-member-card .direct-run-count{flex:0 0 auto;white-space:nowrap;font-size:.72em}
 @keyframes partition-jump-highlight{0%,55%{box-shadow:0 0 0 2px #2563eb}100%{box-shadow:none}}.partition-card.jump-highlight{animation:partition-jump-highlight 1.5s ease-out both}
 .launchability{display:flex;align-items:end;gap:2px;margin-left:auto;min-width:0}.launch-shape{display:grid;grid-template-rows:7px 9px;justify-items:center;gap:1px}.launch-count{color:var(--vscode-descriptionForeground);font-size:7px;line-height:7px}.launch-block{box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:9px;height:9px;border:1px solid color-mix(in srgb,var(--vscode-foreground) 24%,transparent);border-radius:2px;color:#fff;font-size:7px;font-weight:700;line-height:1;cursor:help}.launch-wait-0{background:#15803d}.launch-wait-1{background:#22c55e}.launch-wait-2{background:#eab308;color:#111}.launch-wait-3{background:#f97316}.launch-wait-4{background:#dc2626}.launch-blocked{background:#111}.launch-missing,.launch-pending{background:#777}.launch-unsupported{color:var(--vscode-descriptionForeground);background:repeating-linear-gradient(135deg,transparent 0 2px,color-mix(in srgb,var(--vscode-descriptionForeground) 25%,transparent) 2px 4px)}
 .job-id:hover,.job-id:focus-visible{outline:none;box-shadow:inset 0 0 0 1px var(--vscode-focusBorder)}
@@ -1107,11 +1107,29 @@ function partitionCard(partition, pending, asOf, thresholds, shareError = null, 
   return `<article class="card partition-card${partition.aggregate ? ' aggregate' : ''}" data-partition="${escapeHtml(partition.name)}" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${launchability}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${priority}<div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition))}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition))}</div></article>`;
 }
 
-/** Show one direct SSH host without implying that its resources are reserved. */
+/** Render a neutral capacity bar when direct SSH cannot measure free resources. */
+function unknownAvailabilityBar(kind, total) {
+  const count = total == null ? '?' : Math.max(0, Number(total) || 0);
+  const label = `Free ${kind} unknown; ${count} declared. Direct SSH does not reserve resources.`;
+  const escaped = escapeHtml(label);
+  return `<div class="availability-cell"><div class="availability" data-fast-tooltip="${escaped}" aria-label="${escaped}"><span class="direct-unknown" style="width:100%"></span></div><span class="availability-count" aria-label="${escaped}">?/${count} Free</span></div>`;
+}
+
+/** Show one direct SSH host with partition-card structure but unknown capacity. */
 function directMemberCard(member) {
   const name = String(member.name || 'unknown');
   const running = Math.max(0, Number(member.running) || 0);
-  return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}"><div class="direct-member-name">${escapeHtml(name)}</div><div class="muted">Direct SSH · ${running} running · capacity unmanaged</div></article>`;
+  const hardware = member.hardware || {};
+  const profile = hardware.gpu_profile || {};
+  const specs = [];
+  const gpuName = hardware.gpu_model || profile.name;
+  if (gpuName) specs.push(`<span class="gpu-model" data-fast-tooltip="${escapeHtml(gpuName)}">${escapeHtml(compactGpuName(gpuName))}</span>`);
+  else if (hardware.gpu_count === 0) specs.push('No GPUs');
+  else specs.push('GPU details unavailable');
+  if (profile.vram_gb != null) specs.push(`<span class="vram-spec" data-fast-tooltip="VRAM: ${escapeHtml(profile.vram_gb)} GB">${escapeHtml(profile.vram_gb)} GB</span>`);
+  if (profile.fp16_bf16_tensor_tflops != null) specs.push(`${escapeHtml(profile.fp16_bf16_tensor_tflops)} TFLOPS/s`);
+  if (hardware.cpu_threads != null) specs.push(`<span class="thread-spec" data-fast-tooltip="CPU threads: ${escapeHtml(hardware.cpu_threads)}">${escapeHtml(Number(hardware.cpu_threads).toLocaleString())} threads</span>`);
+  return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" style="--availability-count-width:8ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span><span class="muted direct-run-count">${running} running</span></div><div class="muted partition-specs">${specs.join(' · ')}</div><div class="muted partition-specs">Direct SSH · fair share not applicable</div><div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${unknownAvailabilityBar('GPUs', hardware.gpu_count)}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${unknownAvailabilityBar('nodes', 1)}</div></article>`;
 }
 
 /** Show HTCondor's negotiator share without presenting it as a Slurm factor. */

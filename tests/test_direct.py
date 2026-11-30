@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from clusterwatcher.config import load_config
 from clusterwatcher.cli import main
+from clusterwatcher.compute import GPUProfile
 from clusterwatcher.direct import _INVENTORY_COMMAND, _parse_inventory, collect_status, submit_job
 from clusterwatcher.jobs import JobService
 from clusterwatcher.models import Machine
@@ -41,6 +42,97 @@ class DirectTests(TimedTestCase):
             config.write_text(config.read_text(encoding="utf-8") + 'submission_host="submit"\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "cannot set submission_host"):
                 load_config(config)
+
+    def test_direct_host_hardware_is_validated_and_visible_in_status(self):
+        """Declared CPU/GPU specs follow the exact direct host into all snapshots."""
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "clusters.toml"
+            prefix = ('[[machine]]\nname="lab"\nhost=["gpu-a", "gpu-b"]\n'
+                      'username="alice"\nscheduler="direct"\n')
+            profile = ('[[host_profile]]\ncluster="lab"\nhost="gpu-a"\n'
+                       'gpu_count=1\ngpu_model="RTX 4090"\ncpu_threads=28\n')
+            config.write_text(prefix + profile, encoding="utf-8")
+            machine = load_config(config)[0]
+            with patch("clusterwatcher.direct.run_remote", return_value=""):
+                status = collect_status(machine, 3, True)
+            members = build_snapshot([status], datetime.now(timezone.utc).isoformat(), 15)["clusters"][0]["direct_members"]
+            self.assertEqual(members[0]["hardware"], {
+                "gpu_count": 1, "gpu_model": "RTX 4090", "cpu_threads": 28,
+                "gpu_profile": None,
+            })
+            self.assertIsNone(members[1]["hardware"])
+            with patch("clusterwatcher.snapshot.profile_for", return_value=GPUProfile(
+                "lab", "NVIDIA GeForce RTX 4090", ("rtx4090",), 24, 165.2,
+            )):
+                model = build_snapshot([status], datetime.now(timezone.utc).isoformat(), 15)["clusters"][0]["direct_members"][0]
+            self.assertEqual(model["hardware"]["gpu_profile"]["vram_gb"], 24)
+            self.assertEqual(model["hardware"]["gpu_profile"]["fp16_bf16_tensor_tflops"], 165.2)
+            profiled_board = render_status_board({
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "clusters": [{"name": "lab", "reachable": True, "scheduler": "direct",
+                              "direct_members": [model], "user_jobs": {}}],
+            })
+            self.assertIn("24 GB VRAM/GPU", profiled_board)
+            self.assertIn("165.2 TFLOPS/s/GPU", profiled_board)
+            terminal = render_status_board(build_snapshot([status], datetime.now(timezone.utc).isoformat(), 15))
+            self.assertIn("1 × RTX 4090 · 28 CPU threads", terminal)
+            config.write_text(prefix + '[[host_profile]]\ncluster="lab"\nhost="missing"\ncpu_threads=28\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "configured hosts"):
+                load_config(config)
+            config.write_text(prefix + '[[host_profile]]\ncluster="lab"\nhost="gpu-a"\ngpu_count=-1\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "host profile #1 is incomplete or invalid"):
+                load_config(config)
+            config.write_text(prefix + profile + profile, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate host profile"):
+                load_config(config)
+            config.write_text(prefix + '[[host_profile]]\ncluster="other"\nhost="gpu-a"\ncpu_threads=28\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unknown cluster"):
+                load_config(config)
+
+    def test_host_profiles_are_scoped_to_direct_cluster_names(self):
+        """The same SSH host can have distinct hardware in separate clusters."""
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "clusters.toml"
+            direct = ('[[machine]]\nname="lab"\nhost="gpu-a"\nusername="alice"\nscheduler="direct"\n'
+                      '[[machine]]\nname="other"\nhost="gpu-a"\nusername="bob"\nscheduler="direct"\n')
+            profiles = ('[[host_profile]]\ncluster="lab"\nhost="gpu-a"\ncpu_threads=28\n'
+                        '[[host_profile]]\ncluster="other"\nhost="gpu-a"\ngpu_count=2\n')
+            config.write_text(direct + profiles, encoding="utf-8")
+            machines = load_config(config)
+            self.assertEqual(machines[0].direct_hardware[0].cpu_threads, 28)
+            self.assertIsNone(machines[0].direct_hardware[0].gpu_count)
+            self.assertEqual(machines[1].direct_hardware[0].gpu_count, 2)
+            config.write_text(direct.replace('scheduler="direct"', 'scheduler="slurm"', 1) + profiles,
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "require scheduler=direct"):
+                load_config(config)
+            config.write_text(direct + '[machine.direct_hosts."gpu-a"]\ncpu_threads=28\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"use \[\[host_profile\]\] instead"):
+                load_config(config)
+
+    def test_two_direct_hosts_can_share_one_gpu_profile(self):
+        """A direct cluster retains hardware for both hosts without duplicating GPU specs."""
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "clusters.toml"
+            config.write_text(
+                '[[machine]]\nname="wks"\nhost=["wks-a", "wks-b"]\n'
+                'username="alice"\nscheduler="direct"\n'
+                '[[host_profile]]\ncluster="wks"\nhost="wks-a"\n'
+                'gpu_count=1\ngpu_model="RTX 4090"\ncpu_threads=28\n'
+                '[[host_profile]]\ncluster="wks"\nhost="wks-b"\n'
+                'gpu_count=1\ngpu_model="RTX 4090"\ncpu_threads=28\n'
+                '[[profile]]\ncluster="wks"\nname="NVIDIA GeForce RTX 4090"\n'
+                'aliases=["rtx4090"]\nvram_gb=24\nfp16_bf16_tensor_tflops=165.2\n',
+                encoding="utf-8",
+            )
+            machine = load_config(config)[0]
+            self.assertEqual(machine.candidate_hosts, ("wks-a", "wks-b"))
+            self.assertEqual([item.host for item in machine.direct_hardware], ["wks-a", "wks-b"])
+            with patch("clusterwatcher.direct.run_remote", return_value=""):
+                status = collect_status(machine, 3, True)
+            members = build_snapshot([status], datetime.now(timezone.utc).isoformat(), 15)["clusters"][0]["direct_members"]
+            self.assertEqual([item["name"] for item in members], ["wks-a", "wks-b"])
+            self.assertEqual([item["hardware"]["gpu_model"] for item in members], ["RTX 4090", "RTX 4090"])
 
     def test_submit_starts_one_tmux_session_and_runner_writes_separate_logs(self):
         """The remote manifest, script, and logs survive the submitting process."""

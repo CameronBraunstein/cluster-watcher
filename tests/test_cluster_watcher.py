@@ -237,6 +237,66 @@ class ClusterWatcherTests(TimedTestCase):
                 self.assertIn(f"--config '{config}'", shim)
                 self.assertFalse(config.exists())
 
+    @unittest.skipIf(os.name == "nt", "POSIX installer is tested on Linux and macOS")
+    def test_installer_removes_temporary_workspace_on_success_and_failure(self):
+        """Release downloads and failed checksums must not leave build directories."""
+        from clusterwatcher.packaging import standalone_artifact_name
+
+        artifact = standalone_artifact_name()
+        for valid_checksum in (True, False):
+            with self.subTest(valid_checksum=valid_checksum), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                home, release, scratch = (root / name for name in ("home", "release", "scratch"))
+                for path in (home, release, scratch):
+                    path.mkdir()
+                installer = root / "install.sh"
+                installer.write_text((Path(__file__).parents[1] / "install.sh").read_text())
+                installer.chmod(0o755)
+                binary = release / artifact
+                binary.write_text("#!/bin/sh\nexit 0\n")
+                checksum = hashlib.sha256(binary.read_bytes() if valid_checksum else b"incorrect").hexdigest()
+                (release / "SHA256SUMS").write_text(f"{checksum}  {artifact}\n")
+
+                result = subprocess.run(
+                    [str(installer)], capture_output=True, text=True,
+                    env={**os.environ, "HOME": str(home), "TMPDIR": str(scratch),
+                         "CLUSTER_WATCHER_RELEASE_URL": release.as_uri(),
+                         "CLUSTER_WATCHER_INSTALL_LIB": "0"},
+                )
+
+                self.assertEqual(result.returncode == 0, valid_checksum, result.stderr)
+                self.assertEqual(list(scratch.glob("cluster-watcher-install.*")), [])
+
+    @unittest.skipIf(os.name == "nt", "POSIX installer is tested on Linux and macOS")
+    def test_source_build_removes_temporary_workspace_on_success_and_failure(self):
+        """Disposable source builds must not retain venvs or PyInstaller workspaces."""
+        installer = Path(__file__).parents[1] / "install.sh"
+        for succeeds in (True, False):
+            with self.subTest(succeeds=succeeds), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                home, scratch = root / "home", root / "scratch"
+                home.mkdir()
+                scratch.mkdir()
+                build = (
+                    'build_from_source() { mkdir -p "$WORK_DIR/dist"; '
+                    "printf '#!/bin/sh\\nexit 0\\n' > \"$WORK_DIR/dist/$1\"; "
+                    'chmod +x "$WORK_DIR/dist/$1"; }'
+                    if succeeds else 'build_from_source() { return 1; }'
+                )
+                command = (
+                    'CLUSTER_WATCHER_INSTALL_LIB=1 source "$1"\n'
+                    + build + '\n'
+                    'main --from-source --bin-dir "$2" --config-dir "$3" --state-dir "$4"'
+                )
+                result = subprocess.run(
+                    ["bash", "-c", command, "bash", str(installer), str(root / "bin"),
+                     str(root / "config"), str(root / "state")],
+                    capture_output=True, text=True,
+                    env={**os.environ, "HOME": str(home), "TMPDIR": str(scratch)},
+                )
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+                self.assertEqual(list(scratch.glob("cluster-watcher-install.*")), [])
+
     @unittest.skipIf(os.name == "nt", "POSIX uninstaller is tested on Linux and macOS")
     def test_uninstall_script_preserves_config_and_reverses_managed_path(self):
         """Uninstall both current and legacy managed PATH blocks safely."""

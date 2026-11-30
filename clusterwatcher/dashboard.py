@@ -92,6 +92,7 @@ header { margin-bottom:1rem; } .title-row { display:flex; align-items:center; ga
 .partition-availability-label { flex:0 0 3.2rem; color:#666; }
 .partition-availability-track { display:flex; flex:1 1 auto; min-width:2rem; height:.42rem; overflow:hidden; border-radius:999px; background:#8883; }
 .partition-availability-track .free { background:#16a34a; } .partition-availability-track .busy { background:#dc2626; }
+.partition-availability-track .unknown { background:#8887; }
 .partition-availability-count { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .cluster > summary { cursor:pointer; list-style:none; } .cluster > summary::-webkit-details-marker { display:none; }
 .cluster-summary { display:flex; align-items:center; gap:.75rem; min-width:0; }
@@ -836,6 +837,25 @@ function capacityBar(label, free, total, tooltip) {
   return `<div class="partition-availability"><span class="partition-availability-label">${label}:</span><span class="partition-availability-track fast-hover" role="img" aria-label="${description}" data-fast-tooltip="${description}"><span class="busy" style="width:${100 - percent}%"></span><span class="free" style="width:${percent}%"></span></span><span class="partition-availability-count">${available}/${count} Free</span></div>`;
 }
 
+/** Keep direct-host bars aligned with partitions without claiming free capacity. */
+function unknownCapacityBar(label, total) {
+  const count = total == null ? '?' : Math.max(0, Number(total) || 0);
+  const description = escapeHtml(`Free ${label.toLowerCase()} unknown; ${count} declared. Direct SSH does not reserve resources.`);
+  return `<div class="partition-availability"><span class="partition-availability-label">${label}:</span><span class="partition-availability-track fast-hover" role="img" aria-label="${description}" data-fast-tooltip="${description}"><span class="unknown" style="width:100%"></span></span><span class="partition-availability-count">?/${count} Free</span></div>`;
+}
+
+/** Render a direct host with the same visual hierarchy as a partition. */
+function directHostView(member) {
+  const hardware = member.hardware || {};
+  const profile = hardware.gpu_profile || {};
+  const name = hardware.gpu_model || profile.name;
+  const specs = [name ? `<span class="fast-hover" data-fast-tooltip="${escapeHtml(name)}">${escapeHtml(compactGpuName(name))}</span>` : hardware.gpu_count === 0 ? 'No GPUs' : 'GPU details unavailable'];
+  if (profile.vram_gb != null) specs.push(`<span class="fast-hover" data-fast-tooltip="VRAM: ${escapeHtml(profile.vram_gb)} GB">${escapeHtml(profile.vram_gb)} GB</span>`);
+  if (profile.fp16_bf16_tensor_tflops != null) specs.push(`${escapeHtml(profile.fp16_bf16_tensor_tflops)} TFLOPS/s`);
+  if (hardware.cpu_threads != null) specs.push(`${escapeHtml(hardware.cpu_threads)} threads`);
+  return `<section class="partition-section direct-host"><div class="partition-heading"><h3>${escapeHtml(member.name)}</h3><span>${Number(member.running) || 0} running</span></div><div class="partition-specs">${specs.join(' · ')}</div><div class="partition-specs">Direct SSH · fair share not applicable</div>${unknownCapacityBar('GPUs', hardware.gpu_count)}${unknownCapacityBar('Nodes', 1)}</section>`;
+}
+
 function partitionView(clusterName, [name, nodes], compute, jobs, thresholds, estimates, estimatesUpdatedAt, fairShare, snapshotPartition, scheduler = 'slurm', condorPriority = []) {
   const availability = availabilityDescription(nodes);
   const summary = compute.get(name);
@@ -930,7 +950,7 @@ function rememberClusterDisclosure() {
 function clusterView(cluster, waitThresholds, summary) {
   let content;
   if (cluster.scheduler === 'direct') {
-    content = (summary?.direct_members || []).map(member => `<article class="card"><strong>${escapeHtml(member.name)}</strong><p>Direct SSH · ${Number(member.running) || 0} running · capacity unmanaged</p></article>`).join('') || '<p>No direct SSH hosts are configured.</p>';
+    content = (summary?.direct_members || []).map(directHostView).join('') || '<p>No direct SSH hosts are configured.</p>';
   }
   else if (!cluster.nodes || !cluster.nodes.length) content = cluster.error ? '<p>No previous node information is available.</p>' : cluster.capacity_updated_at ? '<p>No individual node information was returned by scontrol.</p>' : '<p>Collecting cluster data…</p>';
   else {

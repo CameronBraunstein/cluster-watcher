@@ -283,7 +283,8 @@ def collect_status(
     """Collect every direct member concurrently, retaining persistent jobs."""
     del args, kwargs
     status = ClusterStatus(machine.name, machine.host, machine.username,
-                           hosts=machine.candidate_hosts, scheduler="direct")
+                           hosts=machine.candidate_hosts, scheduler="direct",
+                           direct_hardware=machine.direct_hardware)
 
     def inspect(host: str) -> list[dict[str, object]]:
         endpoint = _member(machine, host)

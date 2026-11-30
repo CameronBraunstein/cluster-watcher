@@ -302,6 +302,22 @@ def render_status_board(
             lines.append("Direct SSH hosts: " + ", ".join(
                 f"{item['name']} ({int(item.get('running') or 0)} running)" for item in members
             ))
+            for item in members:
+                hardware = item.get("hardware") or {}
+                specs = []
+                if hardware.get("gpu_count") is not None:
+                    count = int(hardware["gpu_count"])
+                    model = hardware.get("gpu_model")
+                    specs.append(f"{count} × {model}" if model else f"{count} GPU{'s' if count != 1 else ''}")
+                profile = hardware.get("gpu_profile") or {}
+                if profile.get("vram_gb") is not None:
+                    specs.append(f"{profile['vram_gb']} GB VRAM/GPU")
+                if profile.get("fp16_bf16_tensor_tflops") is not None:
+                    specs.append(f"{profile['fp16_bf16_tensor_tflops']} TFLOPS/s/GPU")
+                if hardware.get("cpu_threads") is not None:
+                    specs.append(f"{int(hardware['cpu_threads'])} CPU threads")
+                if specs:
+                    lines.append(f"  {item['name']}: " + " · ".join(specs) + " (declared hardware)")
             lines.append("Capacity unmanaged; jobs run immediately in tmux. GPU availability and waits are unknown.")
             continue
         if cluster.get("resource_error"):

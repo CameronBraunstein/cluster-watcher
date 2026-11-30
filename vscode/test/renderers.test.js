@@ -320,12 +320,19 @@ test('Condor pool cards show negotiator share and omit Slurm-only script actions
 test('direct SSH hosts and jobs appear without scheduler capacity or cancellation controls', () => {
   const status = renderStatus({ clusters: [{
     name: 'lab', scheduler: 'direct', reachable: true,
-    direct_members: [{ name: 'gpu-a.example', running: 2 }, { name: 'gpu-b.example', running: 0 }],
+    direct_members: [{ name: 'gpu-a.example', running: 2,
+      hardware: { gpu_count: 1, gpu_model: 'RTX 4090', cpu_threads: 28,
+        gpu_profile: { name: 'NVIDIA GeForce RTX 4090', vram_gb: 24, fp16_bf16_tensor_tflops: 165.2 } } },
+    { name: 'gpu-b.example', running: 0 }],
     user_jobs: { running: 2 }, partitions: [],
   }] });
   assert.match(status, /gpu-a\.example/);
   assert.match(status, /gpu-b\.example/);
-  assert.match(status, /Direct SSH · 2 running · capacity unmanaged/);
+  assert.match(status, /RTX 4090.*24 GB.*165\.2 TFLOPS\/s.*28 threads/);
+  assert.match(status, /Direct SSH · fair share not applicable/);
+  assert.match(status, /class="direct-unknown" style="width:100%"/);
+  assert.match(status, /\?\/1 Free/);
+  assert.doesNotMatch(status, /0\/1 Free/);
   assert.equal((status.match(/class="card partition-card direct-member-card"/g) || []).length, 2);
 
   const jobs = renderJobs({ jobs: [{

@@ -6,6 +6,16 @@ from dataclasses import dataclass, field, replace
 
 
 @dataclass(frozen=True)
+class DirectHostHardware:
+    """Declared hardware on an unmanaged SSH host, not available capacity."""
+
+    host: str
+    cpu_threads: int | None = None
+    gpu_count: int | None = None
+    gpu_model: str | None = None
+
+
+@dataclass(frozen=True)
 class Machine:
     """Connection settings for one scheduler or direct SSH cluster.
 
@@ -29,6 +39,7 @@ class Machine:
     hosts: tuple[str, ...] = ()
     submission_host: str | None = None
     scheduler: str = "auto"
+    direct_hardware: tuple[DirectHostHardware, ...] = ()
 
     @property
     def candidate_hosts(self) -> tuple[str, ...]:
@@ -121,3 +132,4 @@ class ClusterStatus:
     submission_host: str | None = None
     scheduler: str = "slurm"
     condor_priority: list[dict[str, object]] | None = None
+    direct_hardware: tuple[DirectHostHardware, ...] = ()

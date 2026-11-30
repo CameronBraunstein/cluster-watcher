@@ -361,7 +361,22 @@ def _cluster_resources(status: ClusterStatus) -> dict[str, object]:
 
 
 def _direct_members(status: ClusterStatus) -> list[dict[str, object]]:
-    """Summarize tmux jobs per unmanaged SSH host without claiming capacity."""
+    """Summarize tmux jobs and declared hardware without claiming free capacity."""
+    hardware = {item.host: item for item in status.direct_hardware}
+
+    def declared_hardware(host: str) -> dict[str, object] | None:
+        """Attach optional per-device specs from this cluster's GPU catalog."""
+        item = hardware.get(host)
+        if item is None:
+            return None
+        profile = profile_for(status.name, [item.gpu_model]) if item.gpu_model else None
+        return {
+            "cpu_threads": item.cpu_threads,
+            "gpu_count": item.gpu_count,
+            "gpu_model": item.gpu_model,
+            "gpu_profile": _profile_dict(profile) if profile else None,
+        }
+
     return [
         {
             "name": host,
@@ -369,6 +384,7 @@ def _direct_members(status: ClusterStatus) -> list[dict[str, object]]:
                            for job in status.user_jobs or []),
             "completed": sum(job.get("state") == "COMPLETED" and job.get("partition") == host
                              for job in status.user_jobs or []),
+            "hardware": declared_hardware(host),
         }
         for host in status.hosts or (status.host,)
     ]
