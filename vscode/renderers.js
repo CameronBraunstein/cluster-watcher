@@ -349,6 +349,13 @@ function archiveIcon() {
   return '<svg class="action-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 2.5h12v3H2zM3.5 5.5h9v8h-9zM6 8h4" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>';
 }
 
+/** Align cluster bars after the widest name, accounting only for visible warnings. */
+function clusterLabelColumnWidth(nameWidths, rowWidth, hasWarning = false) {
+  const widest = Math.max(0, ...nameWidths.map((width) => Number(width) || 0));
+  // A plain row needs one 7 px gap; a warning row needs a 13 px icon and a second gap.
+  return Math.max(0, Math.min(Math.ceil(widest), Math.floor(rowWidth) - (hasWarning ? 67 : 47)));
+}
+
 /** Wrap sidebar content and optional freshness text in a self-contained document. */
 function document(title, body, freshness = {}) {
   const nonce = crypto.randomBytes(16).toString('base64');
@@ -366,7 +373,7 @@ body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode
 .card[open] .name{white-space:normal;overflow-wrap:anywhere}
 .progress-message{display:block;max-width:100%;font-size:.72em;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
 .cluster-warning{flex:0 0 auto;color:var(--vscode-editorWarning-foreground,#d9a400);font-size:13px;line-height:1;cursor:help}.cluster-collecting{margin-left:auto;color:var(--vscode-descriptionForeground);font-size:.78em;font-weight:400;white-space:nowrap}
-.cluster-summary-with-bar{display:grid;grid-template-columns:minmax(46px,1fr) minmax(40px,140px) 13px;column-gap:7px}.cluster-summary-with-bar .cluster-job-track{width:100%;min-width:0;max-width:none;margin-left:0}.cluster-warning-stale{color:var(--vscode-editorError-foreground,#f14c4c);font-size:15px;font-weight:800;text-align:center}
+.cluster-summary-with-bar{display:grid;grid-template-columns:minmax(0,var(--cluster-label-column,46px)) minmax(40px,1fr);column-gap:7px}.cluster-summary-with-warning{grid-template-columns:minmax(0,var(--cluster-label-column,46px)) minmax(40px,1fr) 13px}.cluster-summary-with-bar .cluster-job-track{width:100%;min-width:0;max-width:none;margin-left:0}.cluster-warning-stale{color:var(--vscode-editorError-foreground,#f14c4c);font-size:15px;font-weight:800;text-align:center}
 .job-connection-warning{position:relative;z-index:11;flex:0 0 auto;margin-left:3px;color:var(--vscode-editorWarning-foreground,#d9a400);font-size:12px;line-height:1;cursor:help}
 .dependency-icon{display:inline-block;margin-left:2px;font-family:system-ui,sans-serif;font-weight:700;cursor:help}.dependency-icon.waiting{font-weight:400}.dependency-icon.satisfied{color:var(--cluster-watcher-green)}.dependency-icon.failed{color:var(--vscode-errorForeground)}
 .priority-context{display:flex;align-items:center;gap:5px;margin-top:6px;min-width:0}.priority-gauge{display:flex;align-items:center;flex:1 1 auto;min-width:54px;max-width:150px;cursor:help}.priority-track{position:relative;display:block;flex:1 1 auto;height:4px;border-radius:3px;background:linear-gradient(90deg,var(--vscode-editorError-foreground),var(--vscode-descriptionForeground) 50%,var(--cluster-watcher-green))}.priority-marker{position:absolute;top:-3px;width:2px;height:10px;transform:translateX(-1px);background:var(--vscode-foreground);box-shadow:0 0 0 1px var(--vscode-sideBar-background)}.priority-prominent{margin-top:5px}.priority-prominent .priority-track{height:6px}.priority-prominent .priority-marker{top:-3px;height:12px}.card[open] .card-summary-progress>.priority-prominent{display:none}.priority-help{color:var(--vscode-descriptionForeground);font-size:.8em;cursor:help}
@@ -387,6 +394,23 @@ button.button{border:0;font:inherit;cursor:pointer}
 (() => {
   const api = acquireVsCodeApi();
   const savedViewport = api.getState() || {};
+  ${clusterLabelColumnWidth.toString()}
+  const alignClusterJobBars = () => {
+    const row = document.querySelector('.cluster-summary-with-bar');
+    if (!row) return;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    const widths = [...document.querySelectorAll('.cluster-summary-name')].map((name) => {
+      if (!context) return name.scrollWidth;
+      context.font = getComputedStyle(name).font;
+      return context.measureText(name.textContent || '').width;
+    });
+    const hasWarning = Boolean(document.querySelector('.cluster-summary-with-warning'));
+    const width = clusterLabelColumnWidth(widths, row.getBoundingClientRect().width, hasWarning);
+    document.documentElement.style.setProperty('--cluster-label-column', width + 'px');
+  };
+  alignClusterJobBars();
+  window.addEventListener('resize', alignClusterJobBars);
   const sessionsDialog = document.querySelector('.sessions-dialog');
   if (sessionsDialog) {
     const saveDialogState = (open) => {
@@ -1264,7 +1288,7 @@ function clusterSummary(cluster, session, now) {
     const tooltip = escapeHtml(severity === 'stale' ? staleDetail : detail);
     return `<span class="cluster-warning cluster-warning-${severity} fast-hover" role="img" aria-label="${tooltip}" data-fast-tooltip="${tooltip}" data-stale-tooltip="${escapeHtml(staleDetail)}"${sinceAttribute}>${severity === 'stale' ? '!' : '⚠'}</span>`;
   })() : '';
-  const mainClass = `cluster-summary-main${hasBar ? ' cluster-summary-with-bar' : ''}`;
+  const mainClass = `cluster-summary-main${hasBar ? ' cluster-summary-with-bar' : ''}${hasBar && warning ? ' cluster-summary-with-warning' : ''}`;
   return `<span class="cluster-summary"><span class="${mainClass}"><span class="cluster-summary-name" title="${clusterName}">${clusterName}</span>${status}${warning}</span></span>`;
 }
 
@@ -1307,4 +1331,4 @@ function renderStatus(payload, disclosures = {}, freshness = {}, server = {}) {
   return document('Cluster Status', body);
 }
 
-module.exports = { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, isFailureGroup, jobGroup, jobRef, launchabilityStrip, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, formatDuration, jobKey, lifecycle, renderJobs, renderJobsApiDisabled, renderLoading, renderMessage, renderStatus, renderWelcome, stateGroup, viewFreshness, waitCell };
+module.exports = { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, clusterLabelColumnWidth, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, isFailureGroup, jobGroup, jobRef, launchabilityStrip, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, formatDuration, jobKey, lifecycle, renderJobs, renderJobsApiDisabled, renderLoading, renderMessage, renderStatus, renderWelcome, stateGroup, viewFreshness, waitCell };

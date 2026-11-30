@@ -270,7 +270,10 @@ omitted).
 
 Cluster job bars run left to right from Failed Dependency (light gray), Held
 (yellow), Depending (maroon), and Pending (red), to Running (blue). Running-job
-progress also uses fixed blue, independently of the VS Code theme.
+progress also uses fixed blue, independently of the VS Code theme. The bars
+share one left edge after the widest cluster name and fill the remaining row
+width. Only a row with a warning icon shortens its bar on the right; on narrow
+sidebars, names clip before bars drop below their minimum.
 
 The card does not repeat the same wait information as a graph. The colored
 blocks keep counting down locally between service updates. A

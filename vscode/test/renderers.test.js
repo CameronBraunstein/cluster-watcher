@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, renderJobsApiDisabled, renderLoading, jobGroup, jobKey, jobRef, renderWelcome, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, lifecycle, renderJobs, renderStatus, stateGroup, viewFreshness, waitCell } = require('../renderers');
+const { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, clusterLabelColumnWidth, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, renderJobsApiDisabled, renderLoading, jobGroup, jobKey, jobRef, renderWelcome, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, lifecycle, renderJobs, renderStatus, stateGroup, viewFreshness, waitCell } = require('../renderers');
 
 test('first-collection loading views place service controls in the Cluster Status footer', () => {
   const jobs = renderLoading('My Jobs');
@@ -291,8 +291,25 @@ test('narrow Cluster Status headings reserve space for short cluster names', () 
   for (const name of names) {
     assert.match(html, new RegExp(`<span class="cluster-summary-name" title="${name}">${name}</span><span class="cluster-job-track"`));
   }
-  assert.match(html, /\.cluster-summary-with-bar\{display:grid;grid-template-columns:minmax\(46px,1fr\) minmax\(40px,140px\) 13px/);
+  assert.match(html, /\.cluster-summary-with-bar\{display:grid;grid-template-columns:minmax\(0,var\(--cluster-label-column,46px\)\) minmax\(40px,1fr\);column-gap:7px\}/);
+  assert.match(html, /\.cluster-summary-with-warning\{grid-template-columns:minmax\(0,var\(--cluster-label-column,46px\)\) minmax\(40px,1fr\) 13px\}/);
   assert.match(html, /\.cluster-summary-name\{[^}]*text-overflow:ellipsis/);
+  assert.match(html, /window\.addEventListener\('resize', alignClusterJobBars\)/);
+});
+
+test('cluster bars share the widest name column and use the remaining width', () => {
+  assert.equal(clusterLabelColumnWidth([21, 39, 30], 220), 39);
+  assert.equal(clusterLabelColumnWidth([21, 39, 30], 400), 39);
+  assert.equal(clusterLabelColumnWidth([21, 210, 30], 180), 133);
+  assert.equal(clusterLabelColumnWidth([21, 210, 30], 180, true), 113);
+  assert.equal(clusterLabelColumnWidth([], 220), 0);
+  const html = renderStatus({ clusters: [
+    { name: 'inf', reachable: true, user_jobs: { running: 1 }, partitions: [] },
+    { name: 'viper', reachable: true, user_jobs: { pending: 1 }, partitions: [] },
+  ] });
+  assert.match(html, /grid-template-columns:minmax\(0,var\(--cluster-label-column,46px\)\) minmax\(40px,1fr\);column-gap:7px/);
+  assert.match(html, /const hasWarning = Boolean\(document\.querySelector\('\.cluster-summary-with-warning'\)\)/);
+  assert.match(html, /document\.documentElement\.style\.setProperty\('--cluster-label-column', width \+ 'px'\)/);
 });
 
 test('Condor pool cards show negotiator share and omit Slurm-only script actions', () => {
@@ -1303,8 +1320,9 @@ test('cluster warnings turn red after three minutes without moving their job bar
     { name: 'long-name', error: 'SSH timeout', error_since: new Date(Date.now() - 60_000).toISOString(),
       last_success_at: '2026-11-16T11:50:00Z', user_jobs: { running: 1 }, partitions: [{ name: 'gpu' }] },
   ] });
-  assert.equal((recent.match(/class="cluster-summary-main cluster-summary-with-bar"/g) || []).length, 2);
-  assert.match(recent, /grid-template-columns:minmax\(46px,1fr\) minmax\(40px,140px\) 13px/);
+  assert.equal((recent.match(/class="cluster-summary-main cluster-summary-with-bar(?: cluster-summary-with-warning)?"/g) || []).length, 2);
+  assert.equal((recent.match(/class="cluster-summary-main cluster-summary-with-bar cluster-summary-with-warning"/g) || []).length, 1);
+  assert.match(recent, /\.cluster-summary-with-warning\{grid-template-columns:minmax\(0,var\(--cluster-label-column,46px\)\) minmax\(40px,1fr\) 13px\}/);
   assert.match(recent, /class="cluster-warning cluster-warning-recent fast-hover"[^>]*data-warning-since="\d+"[^>]*>⚠<\/span>/);
   assert.match(recent, /target\.classList\.replace\('cluster-warning-recent', 'cluster-warning-stale'\)/);
 
