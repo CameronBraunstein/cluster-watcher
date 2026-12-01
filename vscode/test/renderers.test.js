@@ -449,7 +449,7 @@ test('expanded job shows total GPUs, model breakdown, and partition navigation',
   assert.match(meta, /data-command="clusterWatcher\.showCluster" data-args="\[&quot;inf&quot;\]"/);
   assert.match(meta, /data-command="clusterWatcher\.showPartition" data-args="\[&quot;inf&quot;,&quot;gpu-all&quot;\]"/);
   assert.match(meta, /data-fast-tooltip="A100: 2\nH100: 2"[^>]*>4 GPU<\/span>/);
-  assert.doesNotMatch(meta, /title=/);
+  assert.doesNotMatch(meta, /class="job-gpu-count"[^>]*title=/);
   const one = renderJobs({ jobs: [{ job_id: '43', cluster: 'inf', partition: 'gpu-h100',
     state: 'RUNNING', node_count: 2, gpus: 1, gpu_total: 2,
     gpu_models: [{ name: 'H100', count: 2 }] }] });
@@ -799,19 +799,20 @@ test('openAttribute falls back to the renderer default', () => {
   assert.equal(openAttribute({ key: false }, 'key', true), '');
 });
 
-test('collapsed title hover shows the full name and the job ID sits beside the progress when expanded', () => {
+test('collapsed title hover shows the full name and only expanded details contain the copyable ID', () => {
   const html = renderJobs({ jobs: [{ job_id: '2000068_123', name: 'a very long job title indeed', cluster: 'cluster_0', state: 'RUNNING' }] });
   const cardSummary = html.match(/<summary><span class="card-summary-title".*?<\/summary>/s)[0];
   assert.match(cardSummary, /^<summary><span class="card-summary-title" data-full-name="cluster_0 2000068_123 a very long job title indeed"><span class="name">a very long job title indeed<\/span><\/span>/);
-  assert.match(cardSummary, /<span class="card-summary-progress"><span class="job-progress"[^>]*>.*?<\/span><\/span><span class="badge job-id" role="button" tabindex="0" data-copy="2000068_123"[^>]*>2000068_123<\/span><\/span><\/summary>$/s);
+  assert.doesNotMatch(cardSummary, /data-copy=|class="badge job-id"/);
+  assert.match(cardSummary, /<span class="card-summary-progress"><span class="job-progress"[^>]*>.*?<\/span><\/span><\/summary>$/s);
   assert.match(html, /\.name\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap;/);
   assert.match(html, /\.card\[open\] \.name\{white-space:normal;overflow-wrap:anywhere\}/);
   assert.match(html, /\.card:not\(\[open\]\) \.card-summary-title\[data-full-name\]:hover::after\{visibility:visible;opacity:1\}/);
   assert.doesNotMatch(html, /summary\[data-full-name\]/);
   assert.match(html, /\.card-summary-title\[data-full-name\]::after\{outline:1px solid #fff\}/);
-  assert.match(html, /\.card:not\(\[open\]\) \.card-summary-progress>\.job-id\{display:none\}/);
+  assert.match(html, /\.card-summary-progress>\*\{flex:1 1 auto;min-width:0\}/);
   assert.doesNotMatch(cardSummary, /<summary[^>]* title=/);
-  assert.match(html, /<div class="muted card-meta"><span class="meta-field meta-cluster"><button class="job-cluster-link"[^>]*>cluster_0<\/button><\/span><span class="meta-field meta-partition" data-separator="\/">no partition<\/span><span class="meta-field meta-nodes" data-separator="·">0 node<\/span><span class="meta-field meta-accelerators" data-separator="·"><span class="job-gpu-count"[^>]*>0 GPU<\/span><\/span><span class="meta-field meta-cpus" data-separator="·">0 CPU<\/span><\/div>/);
+  assert.match(html, /<div class="muted card-meta"><span class="badge job-id" role="button" tabindex="0" data-copy="2000068_123"[^>]*>2000068_123<\/span><span class="meta-field meta-cluster"><button class="job-cluster-link"[^>]*>cluster_0<\/button><\/span><span class="meta-field meta-partition" data-separator="\/">no partition<\/span><span class="meta-field meta-nodes" data-separator="·">0 node<\/span><span class="meta-field meta-accelerators" data-separator="·"><span class="job-gpu-count"[^>]*>0 GPU<\/span><\/span><span class="meta-field meta-cpus" data-separator="·">0 CPU<\/span><\/div>/);
   assert.equal((html.match(/data-copy=/g) || []).length, 1);
   assert.match(html, /\.job-id\{[^}]*border-radius:0\}/);
   assert.match(html, /\.job-id:hover,\.job-id:focus-visible\{outline:none;box-shadow:inset 0 0 0 1px var\(--vscode-focusBorder\)\}/);
@@ -819,11 +820,15 @@ test('collapsed title hover shows the full name and the job ID sits beside the p
   assert.match(html, /type: 'copy'/);
 });
 
-test('the job ID also follows a no-estimate priority gauge in the summary', () => {
+test('a no-estimate priority gauge stays in the summary while its ID is in the details', () => {
   const low = { job_id: '1', cluster: 'c', state: 'PENDING', priority: 1 };
   const high = { job_id: '2', cluster: 'c', state: 'PENDING', priority: 2 };
-  const summary = renderJobs({ jobs: [low, high] }).match(/<summary><span class="card-summary-title" data-full-name="c 1 1">.*?<\/summary>/s)[0];
-  assert.match(summary, /priority-prominent.*<span class="badge job-id"[^>]*>1<\/span><\/span><\/summary>/s);
+  const html = renderJobs({ jobs: [low, high] });
+  const card = html.match(/data-job-ref="c\/1"[^>]*>.*?<\/details>/s)[0];
+  const summary = card.match(/<summary>.*?<\/summary>/s)[0];
+  assert.match(summary, /priority-prominent/);
+  assert.doesNotMatch(summary, /data-copy=/);
+  assert.match(card, /<div class="muted card-meta"><span class="badge job-id"[^>]*data-copy="1"[^>]*>1<\/span><span class="meta-field meta-cluster"/);
 });
 
 test('End appears only for running and pending jobs and hides while ending', () => {
@@ -1156,7 +1161,7 @@ test('narrow cards contain long metadata and dependency text', () => {
 
   assert.match(html, /\.card-meta\{min-width:0;white-space:normal;overflow-wrap:anywhere\}/);
   assert.match(html, /\.times dd\.dependency-value\{overflow-wrap:anywhere\}/);
-  assert.match(html, /<div class="muted card-meta"><span class="meta-field meta-cluster"><button class="job-cluster-link"[^>]*>cluster-with-a-very-long-name<\/button><\/span><span class="meta-field meta-partition" data-separator="\/">(?:<button class="job-partition-link"[^>]*>partition-with-a-very-long-name<\/button>)/);
+  assert.match(html, /<div class="muted card-meta"><span class="badge job-id"[^>]*>12345678901234567890<\/span><span class="meta-field meta-cluster"><button class="job-cluster-link"[^>]*>cluster-with-a-very-long-name<\/button><\/span><span class="meta-field meta-partition" data-separator="\/">(?:<button class="job-partition-link"[^>]*>partition-with-a-very-long-name<\/button>)/);
   assert.match(html, /<dd class="dependency-value">/);
 });
 
@@ -1174,7 +1179,8 @@ test('resource labels stay intact and separators follow visual line breaks', () 
   assert.match(meta, /class="meta-field meta-accelerators" data-separator="·"><span class="job-gpu-count"[^>]*>4 APU<\/span><\/span>/);
   assert.match(meta, /class="meta-field meta-cpus" data-separator="·">48 CPU<\/span>/);
   assert.match(html, /\.meta-nodes,\.meta-accelerators,\.meta-cpus,\.job-gpu-count\{white-space:nowrap\}/);
-  assert.match(html, /\.meta-field\.same-line::before\{content:attr\(data-separator\);position:absolute;left:-8px\}/);
+  assert.match(html, /\.card-meta\{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:7px;row-gap:1px\}/);
+  assert.match(html, /\.meta-field\.same-line::before\{content:attr\(data-separator\);position:absolute;left:-5px\}/);
   assert.match(html, /new ResizeObserver\(\(entries\) => entries\.forEach\(\(entry\) => updateMetadataSeparators\(entry\.target\)\)\)/);
   assert.match(html, /if \(meta && details\.open\) requestAnimationFrame\(\(\) => updateMetadataSeparators\(meta\)\)/);
 });

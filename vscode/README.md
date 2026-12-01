@@ -107,10 +107,11 @@ expanded width, including on completed and failed cards; their denominator
 comes from the time limit retained in Slurm accounting. Zero-length recorded
 durations appear as `<1m` rather than `now`. Jobs are separated into
 **Failed (Early)** and **Failed (Timeout)** groups; the latter is reserved for
-Slurm's explicit `TIMEOUT` state. Expanding a card reveals the job-ID badge to
-the right of its progress bar (or priority gauge); click it (or focus it and
-press Enter) to copy it without collapsing the card. The cluster, partition,
-and resource summary follow in the details. A running job's calculated limit and a terminal job's end
+Slurm's explicit `TIMEOUT` state. Expanding a card reveals the job-ID badge
+immediately before the cluster, partition, and resource summary, with tighter
+spacing around their separators. Click the badge (or focus it and press Enter)
+to copy the ID without collapsing the card; it does not appear in the compact
+progress row. A running job's calculated limit and a terminal job's end
 time appear with the expanded lifecycle details. Elapsed time is not repeated
 there because it is already in the compact progress fraction. Running cards
 omit **Ended**; pending cards omit both **Launched** and **Ended**. Expanded
