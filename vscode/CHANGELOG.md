@@ -4,6 +4,15 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+- Monitor HTCondor pools and jobs alongside Slurm in the terminal, browser,
+  and VS Code sidebar. Show GPU-model capacity and available scheduler data.
+- Monitor configured direct-SSH workstation pools, show their declared hardware,
+  and launch remote scripts in persistent tmux sessions with jobs visible in
+  the dashboards.
+- Keep last-known cluster and job information visible through refresh failures,
+  with connection warnings and faster independent sidebar updates.
+- Tighten expanded job-card resource spacing, move the copyable job ID into its
+  details, and use a paler blue for failed and cancelled job progress.
 - Restore fixed blue running-job progress, place free GPU/node capacity on the
   right, and reverse cluster job-bar segments so Running is rightmost.
 
