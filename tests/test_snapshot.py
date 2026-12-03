@@ -191,6 +191,18 @@ class SnapshotTests(TimedTestCase):
         self.assertIn("if (ACTIVE_JOB_STATES.has(state) && waitsForDependency(job))", PAGE)
         self.assertIn(".job-progress.pending .job-progress-fill { background:#dc2626; }", PAGE)
 
+    def test_browser_failed_and_cancelled_progress_is_paler_blue(self):
+        """Finished failures and cancellations use a paler blue than running jobs."""
+        self.assertIn(
+            ".job-progress.failed_early .job-progress-fill, "
+            ".job-progress.failed_timeout .job-progress-fill, "
+            ".job-progress.cancelled .job-progress-fill { background:#60a5fa; }",
+            PAGE,
+        )
+        self.assertIn(".job-progress-fill { display:block; height:100%; background:#2563eb;", PAGE)
+        self.assertIn(".job-progress.completed .job-progress-fill { background:#16a34a; }", PAGE)
+        self.assertIn(".job-progress.other .job-progress-fill { background:#6b7280; }", PAGE)
+
     def test_disconnected_http_clients_do_not_emit_request_tracebacks(self):
         store = StatusStore([Machine("cluster_0", "slurm.example", "alice")], 5, False, 15)
 

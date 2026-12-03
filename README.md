@@ -100,7 +100,7 @@ In the VS Code Cluster Status view, all job bars start after the widest cluster 
 - **GPUs:** schedulable free devices out of the partition total, and **Nodes:** fully idle nodes out of the total.
 - Slurm wait estimates for one-hour jobs requesting 1, 2, 4, 8, 16, 32, or 64 GPUs, when the site permits a probe. The configured partition wall-time cap applies to development partitions. HTCondor shows **FREE** when one host advertises enough free GPUs, **BUSY** when that GPU count fits a host but none is currently free, and **MULTI** when no single host has enough GPUs. These are capacity observations, not start-time estimates; matchmaking, access rules, and other users still apply.
 
-GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress uses blue independently of the VS Code theme.
+GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
 
 The browser preserves the node-level view below each compact partition summary. Expand a partition to see one box per node, with large GPU blocks above small CPU blocks. Blue outlines mark resources used by your jobs. A partition or cluster may be reachable while a particular wait probe is denied; the interface labels that result rather than turning it into a fake wait time.
 

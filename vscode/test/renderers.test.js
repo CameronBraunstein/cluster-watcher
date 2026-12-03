@@ -244,7 +244,8 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.doesNotMatch(html, /data-fast-tooltip="[^"]*(?:cluster_0|Click to view)/);
   assert.doesNotMatch(html, /class="cluster-job-track"[^>]*data-fast-tooltip=/);
   assert.doesNotMatch(html, /class="cluster-login-host"|login-02\.example/);
-  assert.match(html, /\.running\{background:#2563eb\}/);
+  assert.match(html, /\.progress-fill\.running\{background:#2563eb\}/);
+  assert.match(html, /\.progress-fill\.failed,\.progress-fill\.cancelled\{background:#60a5fa\}/);
   assert.match(html, /\.cluster-job-pending\{background:var\(--vscode-editorError-foreground\)\}/);
   assert.match(html, /\.cluster-job-depending\{display:block;height:100%;background:#6b1026\}/);
   assert.match(html, /\.cluster-job-running\{background:#2563eb\}\.cluster-job-pending\{background:#dc2626\}/);
@@ -1071,6 +1072,26 @@ test('running progress keeps advancing from generated_at without new data', () =
   assert.equal(failed.label, '30m / 1h');
   assert.equal(failed.percent, 50);
   assert.equal(immediateFailure.label, '<1m / 3h');
+});
+
+test('failed and cancelled job progress uses a paler blue than running jobs', () => {
+  const asOf = Date.parse('2026-10-06T10:00:00Z');
+  for (const state of ['FAILED', 'TIMEOUT']) {
+    assert.equal(progressView(progressSpec({ state }, asOf), asOf).fill, 'failed');
+  }
+  assert.equal(progressView(progressSpec({ state: 'CANCELLED' }, asOf), asOf).fill, 'cancelled');
+
+  const html = renderJobs({ jobs: [
+    { job_id: 'early', cluster: 'c', state: 'FAILED' },
+    { job_id: 'timeout', cluster: 'c', state: 'TIMEOUT' },
+    { job_id: 'cancelled', cluster: 'c', state: 'CANCELLED' },
+  ] });
+  assert.match(html, /\.progress-fill\.running\{background:#2563eb\}/);
+  assert.match(html, /\.progress-fill\.failed,\.progress-fill\.cancelled\{background:#60a5fa\}/);
+  assert.match(html, /\.pending,\.unavailable\{background:var\(--vscode-editorError-foreground\)\}/);
+  assert.match(html, /\.completed\{background:var\(--cluster-watcher-green\)\}/);
+  assert.equal((html.match(/class="progress-fill failed"/g) || []).length, 2);
+  assert.equal((html.match(/class="progress-fill cancelled"/g) || []).length, 1);
 });
 
 test('pending wait counts down and the webview re-runs the shared code', () => {
