@@ -4,6 +4,8 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-03
+
 - Monitor HTCondor pools and jobs alongside Slurm in the terminal, browser,
   and VS Code sidebar. Show GPU-model capacity and available scheduler data.
 - Monitor configured direct-SSH workstation pools, show their declared hardware,
