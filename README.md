@@ -57,7 +57,7 @@ Do not put passwords or one-time codes in the TOML file. Cluster Watcher uses SS
 | View | Start it | Best for |
 | --- | --- | --- |
 | VS Code | Install the Cluster Watcher extension, open its Activity Bar view, and turn on the service. | Jobs, logs, partition cards, and SSH sessions alongside your code. |
-| Browser | `cluster-watcher serve --jobs-api` | A larger dashboard with individual GPU and CPU blocks for each node. |
+| Browser | `cluster-watcher serve --jobs-api` | The same compact job and cluster cards as the VS Code sidebar, with Cluster Status on the left. |
 | Terminal | `cluster-watcher jobs` and `cluster-watcher status` | Fast readouts, including from an SSH terminal. |
 
 The VS Code extension can install a matching backend on first use. A development checkout works with `python3 cluster_watcher.py <command>` or `python3 -m clusterwatcher <command>`.
@@ -87,7 +87,9 @@ If a cluster disconnects, My Jobs keeps its last known cards and places a yellow
 
 <p align="center"><img src="docs/images/vscode-title-hover.png" alt="VS Code job card showing the full job name on hover" width="390"></p>
 
-The browser has its own sortable, collapsible job cards and a browser-local archive. VS Code's archive is stored in VS Code state. These two archives do not synchronize.
+The browser and VS Code use the same job-card renderer, including collapsible groups and cards, archive and restore controls, progress bars, and cluster links. Browser log and script buttons open a dialog; VS Code opens editor tabs. The browser archive remains in that browser's local storage, while VS Code keeps its archive in VS Code state. These archives do not synchronize.
+
+The browser uses the VS Code dark sidebar colors. Its sections grow or shrink with their contents, and the page scrolls normally. It polls every 15 seconds but skips rebuilding a section when its data is unchanged. If a cluster disconnects, its last known job cards remain visible with a warning until a fresh response arrives. Failed and cancelled jobs come from the personal jobs API's recent-history window (the preceding 24 hours by default); archived jobs remain in the browser archive after they leave that window.
 
 ### Cluster and partition status
 
@@ -102,13 +104,12 @@ In the VS Code Cluster Status view, all job bars start after the widest cluster 
 
 GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
 
-The browser preserves the node-level view below each compact partition summary. Expand a partition to see one box per node, with large GPU blocks above small CPU blocks. Blue outlines mark resources used by your jobs. A partition or cluster may be reachable while a particular wait probe is denied; the interface labels that result rather than turning it into a fake wait time.
+The browser now uses the same compact cluster groups and partition cards as the VS Code sidebar. It refreshes jobs and capacity independently every 15 seconds and remembers which groups and cards you have expanded. The former node-level dashboard is still available at `/legacy` on the same local server. A partition or cluster may be reachable while a particular wait probe is denied; the interface labels that result rather than turning it into a fake wait time.
 
-<p align="center"><img src="docs/images/web-dashboard.png" alt="Browser dashboard with job groups, refresh clock, legend, and cluster job bar" width="920"></p>
-<p align="center"><sub>Browser overview with example data.</sub></p>
+**Configure clusters** in the browser opens the `clusters.toml` file selected when the service started. The editor validates the complete TOML file before saving and refuses to overwrite a file changed in another editor since it was opened. **Reload from disk** discards your unsaved browser edits. After saving, restart Cluster Watcher to apply the new configuration. The editor is available only on the local, loopback-bound dashboard; do not put passwords or one-time codes in this file.
 
-<p align="center"><img src="docs/images/web-cluster-status.png" alt="Expanded browser cluster with partition specs, fair-share and availability bars, and individual node resources" width="920"></p>
-<p align="center"><sub>Expanded browser cluster and partition. The node boxes remain available beneath the compact summaries.</sub></p>
+<p align="center"><img src="docs/images/web-dashboard.png" alt="Browser dashboard using the same compact job and partition cards as the VS Code sidebar" width="920"></p>
+<p align="center"><sub>Browser layout using the shared sidebar renderer and example data.</sub></p>
 
 ### What the numbers mean
 
@@ -309,5 +310,7 @@ cd vscode && npm test
 ```
 
 Tests use simulated clusters and do not need your private config or active SSH sessions. For the VS Code integration suite, run `npm run test:integration` from `vscode/` (headless Linux needs `xvfb-run -a`). The repository's [reference](REFERENCE.md#development) covers the module layout, source extension launch, packaging, and release workflow.
+
+The VS Code sidebar renderer is shared with the browser. After editing `vscode/renderers.js` or `vscode/browser-entry.js`, rebuild the checked-in browser asset with `cd vscode && npm ci && npm run build:browser`. The extension tests check that this asset matches the source. Normal source installs and standalone builds use the bundled asset and do not require Node.js.
 
 The [original project icon](vscode/media/LICENSE.txt) is CC0-1.0. Cluster Watcher itself is licensed under [GPL-3.0-or-later](LICENSE).

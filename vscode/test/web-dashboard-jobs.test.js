@@ -6,10 +6,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-/** Load the browser's refresh helper from its embedded source. */
+/** Load the retained node-detail dashboard's refresh helper from its source. */
 function browserJobRefresh() {
   const root = path.resolve(__dirname, '../..');
-  const script = fs.readFileSync(path.join(root, 'clusterwatcher/dashboard.py'), 'utf8');
+  const script = fs.readFileSync(path.join(root, 'clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = script.indexOf('const jobSuccessAt = new Map();');
   const end = script.indexOf('// Conditional GET:', start);
   assert.ok(start >= 0 && end > start, 'browser refresh helper is present');
@@ -19,7 +19,7 @@ function browserJobRefresh() {
 }
 
 test('browser direct host cards show declared hardware without calling it free capacity', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const helpersStart = source.indexOf('function unknownCapacityBar(');
   const helpersEnd = source.indexOf('function partitionView(', helpersStart);
   const start = source.indexOf('const clusterDisclosure = new Map();');
@@ -40,7 +40,7 @@ test('browser direct host cards show declared hardware without calling it free c
 });
 
 test('browser cluster bar links failed dependencies in a light gray leftmost segment', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = source.indexOf('function clusterJobRatio(summary)');
   const end = source.indexOf('const clusterDisclosure', start);
   assert.ok(start >= 0 && end > start);
@@ -60,7 +60,7 @@ test('browser cluster bar links failed dependencies in a light gray leftmost seg
 });
 
 test('browser places held jobs after failed dependencies and before Depending', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = source.indexOf('function clusterJobRatio(summary)');
   const end = source.indexOf('const clusterDisclosure', start);
   const context = { escapeHtml: String };
@@ -77,7 +77,7 @@ test('browser places held jobs after failed dependencies and before Depending', 
 });
 
 test('browser groups user, administrator, system, and Condor holds together', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = source.indexOf('const JOB_GROUP_ORDER =');
   const end = source.indexOf('/** Return whether a queued job carries', start);
   assert.ok(start >= 0 && end > start);
@@ -95,7 +95,7 @@ test('browser groups user, administrator, system, and Condor holds together', ()
 });
 
 test('browser empty cluster bar explains that no jobs are running or queued', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = source.indexOf('function clusterJobRatio(summary)');
   const end = source.indexOf('const clusterDisclosure', start);
   const context = { escapeHtml: String };
@@ -106,7 +106,7 @@ test('browser empty cluster bar explains that no jobs are running or queued', ()
 });
 
 test('browser freezes stale running and pending progress bars', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const running = source.slice(source.indexOf('function runningJobProgress('),
     source.indexOf('/** Parse dependency clauses', source.indexOf('function runningJobProgress(')));
   const pending = source.slice(source.indexOf('function pendingJobProgress('),
@@ -158,7 +158,7 @@ test('browser keeps only disconnected cluster cards and clears warnings on recov
 });
 
 test('browser drops a failed jobs ETag so recovery fetches fresh cards', async () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/dashboard.py'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../clusterwatcher/legacy_dashboard.py'), 'utf8');
   const start = source.indexOf('async function refreshJobs(');
   const end = source.indexOf('const partitionDisclosure', start);
   const cache = new Map([['/api/v1/jobs', { etag: 'old' }]]);

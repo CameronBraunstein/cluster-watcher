@@ -333,7 +333,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 machines, args.host, args.port, args.timeout, args.jobs, args.refresh,
                 not args.no_browser, load_wait_threshold_minutes(args.config), args.jobs_api,
                 args.command_api, JsonLineCredentialPrompt() if args.credential_stdin_json else None,
-                args.skip_login,
+                args.skip_login, args.config,
             )
         if args.command == "login":
             if args.timeout < 1:

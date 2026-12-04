@@ -21,3 +21,6 @@ cluster-watcher = "clusterwatcher.cli:main"
 
 [tool.setuptools]
 packages = ["clusterwatcher"]
+
+[tool.setuptools.package-data]
+clusterwatcher = ["browser-ui.js"]

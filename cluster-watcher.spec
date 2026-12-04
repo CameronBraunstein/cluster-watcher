@@ -17,8 +17,8 @@ analysis = Analysis(
     [str(project_root / "cluster_watcher.py")],
     pathex=[str(project_root)],
     binaries=[],
-    # The GPU catalog is personal configuration read beside clusters.toml.
-    datas=[],
+    # Ship the shared browser renderer; the GPU catalog stays in personal config.
+    datas=[(str(project_root / "clusterwatcher" / "browser-ui.js"), "clusterwatcher")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

@@ -3,13 +3,16 @@
 from io import BytesIO
 from email.message import Message
 import json
+from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
 
 from clusterwatcher.dashboard import PAGE, StatusStore, make_handler
+from clusterwatcher.browser_ui import BROWSER_PAGE, browser_bundle
 from clusterwatcher.commands import SessionUnavailableError
 from clusterwatcher.jobs import JobLogNotFound
 from clusterwatcher.models import AccountingSnapshot, ClusterStatus, Machine
@@ -96,6 +99,8 @@ def request_handler(
     handler.end_headers = lambda: None
     if method == "POST":
         handler.do_POST()
+    elif method == "PUT":
+        handler.do_PUT()
     else:
         handler.do_GET()
     response["shutdown_calls"] = handler.server.shutdown.call_count
@@ -104,6 +109,82 @@ def request_handler(
 
 class SnapshotTests(TimedTestCase):
     """Verify stable API semantics separately from the dashboard payload."""
+
+    def test_browser_root_uses_shared_sidebar_and_serves_bundled_renderer(self):
+        """The primary page and its asset must work without Node at runtime."""
+        store = StatusStore([], 5, False, 15)
+        for path, expected_type, marker in (
+            ("/", "text/html", b'id="jobs-frame"'),
+            ("/assets/sidebar.js", "application/javascript", b"cluster-watcher-browser-frame"),
+            ("/legacy", "text/html", b"node-grid"),
+        ):
+            with self.subTest(path=path):
+                handler = object.__new__(make_handler(store))
+                handler.path = path
+                handler.headers = Message()
+                handler.headers["Host"] = "127.0.0.1:8080"
+                handler._write_response = Mock()
+                handler.do_GET()
+                body, content_type, code, _headers = handler._write_response.call_args.args
+                self.assertEqual(code, 200)
+                self.assertTrue(content_type.startswith(expected_type))
+                self.assertIn(marker, body)
+        self.assertIn('src="/assets/sidebar.js"', BROWSER_PAGE)
+        self.assertGreater(len(browser_bundle()), 1000)
+
+    def test_browser_configuration_editor_validates_and_detects_conflicts(self):
+        """The local editor saves one validated TOML document atomically."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clusters.toml"
+            original = '[[machine]]\nname = "lab"\nhost = "lab.example"\nusername = "alice"\n'
+            path.write_text(original)
+            store = StatusStore([], 5, False, 15, config_path=path)
+            response, payload = request_handler(store, "/api/v1/config")
+            self.assertEqual(response["status"], 200)
+            self.assertEqual(payload["content"], original)
+            etag = response["headers"]["ETag"]
+
+            invalid = json.dumps({"content": "[[machine]]\nname = "}).encode()
+            response, payload = request_handler(store, "/api/v1/config", "PUT", invalid,
+                {"Content-Type": "application/json", "Content-Length": str(len(invalid)), "If-Match": etag})
+            self.assertEqual(response["status"], 400)
+            self.assertEqual(path.read_text(), original)
+
+            updated = original.replace("lab.example", "new.example")
+            body = json.dumps({"content": updated}).encode()
+            headers = {"Content-Type": "application/json", "Content-Length": str(len(body)), "If-Match": etag}
+            response, payload = request_handler(store, "/api/v1/config", "PUT", body, headers)
+            self.assertEqual(response["status"], 200)
+            self.assertTrue(payload["restart_required"])
+            self.assertEqual(path.read_text(), updated)
+            response, _payload = request_handler(store, "/api/v1/config", "PUT", body, headers)
+            self.assertEqual(response["status"], 409)
+
+    def test_browser_configuration_editor_requires_selected_file(self):
+        """An API caller cannot edit an unspecified configuration file."""
+        store = StatusStore([], 5, False, 15)
+        handler = object.__new__(make_handler(store))
+        handler.path = "/api/v1/config"
+        handler.headers = Message()
+        handler.headers["Host"] = "127.0.0.1:8080"
+        handler._write_response = Mock()
+        handler.do_GET()
+        self.assertEqual(handler._write_response.call_args.args[2], 404)
+
+    def test_public_status_does_not_expose_configuration(self):
+        """A status-only dashboard must never serve private TOML content."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clusters.toml"
+            path.write_text('[[machine]]\nname="lab"\nhost="lab.example"\nusername="alice"\n')
+            store = StatusStore([], 5, False, 15, config_path=path)
+            handler = object.__new__(make_handler(store, public_status=True))
+            handler.path = "/api/v1/config"
+            handler.command = "GET"
+            handler.headers = Message()
+            handler.headers["Host"] = "127.0.0.1:8080"
+            handler._write_response = Mock()
+            handler.do_GET()
+            self.assertEqual(handler._write_response.call_args.args[2], 404)
 
     def test_two_hop_route_is_visible_in_compact_and_full_status(self):
         """Clients should know where Slurm runs without losing the login host."""

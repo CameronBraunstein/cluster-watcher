@@ -4,6 +4,10 @@ This extension adds **Cluster Status** above **My Jobs**
 to the Activity Bar. It is a thin client for the loopback APIs provided by
 `cluster-watcher serve`; the Python application remains responsible for
 configuration, SSH, MFA, Slurm queries, and refresh scheduling.
+The local browser dashboard now builds from the same job and cluster renderer
+as this sidebar, so card layouts and status bars stay in sync. Browser-specific
+actions, such as opening a log in a dialog instead of an editor tab, are
+handled by its small browser host.
 
 When no backend service is found, **My Jobs** and **Cluster Status** become
 collapsed offline placeholders. Cluster Status retains its service switch,

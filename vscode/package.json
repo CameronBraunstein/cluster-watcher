@@ -250,13 +250,15 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "build:browser": "node scripts/build-browser-ui.js",
+    "test": "node scripts/build-browser-ui.js --check && node --test test/*.test.js",
     "test:integration": "node test/integration/run.js",
     "package": "node scripts/check-publish.js && vsce package --no-dependencies",
     "publish": "node scripts/check-publish.js && vsce publish --no-dependencies"
   },
   "devDependencies": {
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.2.0"
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.28.2"
   }
 }
