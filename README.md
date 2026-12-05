@@ -83,6 +83,8 @@ The extension needs a **local backend on the extension host** to read tunnel pro
 
 Once the local file is loaded, **Server Status** shows **Start Server** and a toggle for each tunnel. If a toggle is missing, check `clusterWatcher.configPath` and run `cluster-watcher tunnels --json` on the extension host with the same configuration. A profile-reading error appears in Server Status. The local server does not need to be running to switch on a tunnel.
 
+Use the same hostname that succeeds with `ssh -o BatchMode=yes user@host true`; a short hostname and its full domain name can resolve differently or have different saved host-key entries. Tunnel startup checks the lightweight service endpoint before attaching. New servers advertise whether the jobs API is enabled there, without collecting jobs. With an older server, a timeout or initial-loading response from the jobs check keeps the tunnel open while the sidebar loads and retries. A confirmed disabled jobs API still asks you to restart the remote service with `--jobs-api`; other HTTP failures report the endpoint and status instead of a generic abort message.
+
 Add one or more tunnel profiles to the **local** `clusters.toml` to monitor a Cluster Watcher service on another machine. The remote machine needs `cluster-watcher` and `tmux` installed, plus its own `clusters.toml` for the clusters it monitors. A tunnel profile can be the only entry in the local file.
 
 ```toml

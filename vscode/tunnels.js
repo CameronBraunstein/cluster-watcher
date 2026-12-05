@@ -96,24 +96,41 @@ class TunnelManager {
 
   async serviceReady(url) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
       const response = await this.fetch(`${url}api/v1/service`, { signal: controller.signal });
-      return response.ok && Boolean((await response.json()).schema_version);
+      const payload = await response.json();
+      return response.ok && payload?.schema_version ? payload : false;
     } catch (_error) { return false; }
     finally { clearTimeout(timer); }
   }
 
-  /** Reject an attached server that cannot serve the My Jobs sidebar. */
-  async requireJobsApi(url) {
+  /** Check capability without waiting for a full first job collection.
+   * Older servers lack capability metadata. A slow legacy probe leaves the
+   * connection open so normal sidebar polling can show loading and retry.
+   */
+  async requireJobsApi(url, service = {}) {
+    const disabled = 'The remote service was started without --jobs-api. Restart it there with --jobs-api, then reconnect this tunnel.';
+    if (service.jobs_api_enabled === false) throw new Error(disabled);
+    if (service.jobs_api_enabled === true) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
+    let response;
     try {
-      const response = await this.fetch(`${url}api/v1/jobs`, { signal: controller.signal });
+      response = await this.fetch(`${url}api/v1/jobs`, { signal: controller.signal });
       if (response.status === 404) {
-        throw new Error('The remote service was started without --jobs-api. Restart it there with --jobs-api, then reconnect this tunnel.');
+        throw new Error(disabled);
       }
-    } finally { clearTimeout(timer); }
+      if (!response.ok && response.status !== 503) {
+        throw new Error(`The remote jobs API returned HTTP ${response.status} (/api/v1/jobs).`);
+      }
+    } catch (error) {
+      if (controller.signal.aborted || error?.name === 'AbortError') return;
+      throw new Error(`SSH connected, but checking the remote jobs API failed: ${error.message}`);
+    } finally {
+      clearTimeout(timer);
+      await response?.body?.cancel().catch(() => {});
+    }
   }
 
   async connect(profile) {
@@ -151,8 +168,9 @@ class TunnelManager {
       const readyDeadline = Date.now() + 30000;
       while (Date.now() < readyDeadline) {
         if (failure || child.exitCode !== null || child.signalCode !== null) throw new Error(diagnostic.trim() || 'SSH tunnel closed while starting the service');
-        if (await this.serviceReady(url)) {
-          await this.requireJobsApi(url);
+        const service = await this.serviceReady(url);
+        if (service) {
+          await this.requireJobsApi(url, service);
           if (failure || child.exitCode !== null || child.signalCode !== null) {
             throw new Error(diagnostic.trim() || 'SSH tunnel closed before the service became ready');
           }

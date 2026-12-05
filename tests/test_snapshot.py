@@ -831,6 +831,15 @@ class SnapshotTests(TimedTestCase):
         self.assertEqual(document["schema_version"], "1.0")
         self.assertEqual(document["pid"], 4321)
         self.assertEqual(document["started_at"], store._service_started_at)
+        self.assertFalse(document["jobs_api_enabled"])
+
+    def test_service_endpoint_advertises_jobs_before_first_collection(self):
+        """Tunnels can check jobs support without triggering a job query."""
+        store = StatusStore([Machine("a", "host", "user")], 5, False, 15, jobs_api_enabled=True)
+        with patch.object(store.job_service, "query", side_effect=AssertionError("must not collect jobs")):
+            response, document = request_handler(store, "/api/v1/service")
+        self.assertEqual(response["status"], 200)
+        self.assertTrue(document["jobs_api_enabled"])
 
     def test_shutdown_endpoint_is_json_only_and_loopback_only(self):
         """An attached local client can stop the service without exposing a CSRF route."""

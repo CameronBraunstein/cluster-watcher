@@ -100,3 +100,40 @@ test('a remote server without the jobs API is rejected before activation', async
   const manager = new TunnelManager(async () => ({ status: 404 }));
   await assert.rejects(manager.requireJobsApi('http://127.0.0.1:49100/'), /without --jobs-api/);
 });
+
+test('service capability metadata avoids a full jobs request', async () => {
+  const manager = new TunnelManager(async () => { assert.fail('must not fetch full jobs'); });
+  await manager.requireJobsApi('http://127.0.0.1:49100/', { jobs_api_enabled: true });
+  await assert.rejects(manager.requireJobsApi('http://127.0.0.1:49100/', { jobs_api_enabled: false }), /without --jobs-api/);
+});
+
+test('a slow legacy jobs probe keeps the SSH tunnel open for sidebar polling', async () => {
+  const child = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = () => { child.killed = true; };
+  const manager = new TunnelManager(async () => {
+    throw new DOMException('This operation was aborted', 'AbortError');
+  }, () => {}, {
+    allocatePort: async () => 49100,
+    forwardListening: async () => true,
+    startForward: () => child,
+  });
+  manager.serviceReady = async () => ({ schema_version: '1.0' });
+  const active = await manager.connect(profile);
+  assert.equal(active.name, profile.name);
+  assert.equal(child.killed, undefined);
+  manager.disconnect();
+});
+
+test('legacy jobs loading is accepted while real HTTP failures are explained', async () => {
+  let cancelled = 0;
+  const manager = new TunnelManager(async () => ({
+    status: 503, ok: false, body: { cancel: async () => { cancelled += 1; } },
+  }));
+  await manager.requireJobsApi('http://127.0.0.1:49100/');
+  assert.equal(cancelled, 1);
+  manager.fetch = async () => ({ status: 500, ok: false });
+  await assert.rejects(manager.requireJobsApi('http://127.0.0.1:49100/'), /SSH connected.*HTTP 500.*api\/v1\/jobs/);
+});

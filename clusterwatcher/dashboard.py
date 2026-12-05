@@ -346,6 +346,7 @@ class StatusStore:
             "schema_version": "1.0",
             "pid": os.getpid(),
             "started_at": self._service_started_at,
+            "jobs_api_enabled": self.jobs_api_enabled,
         }
 
     def run_forever(self, stop: threading.Event) -> None:
