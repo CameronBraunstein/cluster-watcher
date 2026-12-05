@@ -15,7 +15,7 @@ test('first-collection loading views place service controls in the Cluster Statu
     state: 'attached', url: 'http://127.0.0.1:8080/', pid: 42,
     recentLines: [{ stream: 'stderr', text: 'startup diagnostic' }],
   } });
-  assert.match(status, /role="status">Cluster Watcher is running\. Loading cluster status…<\/p><hr class="cluster-config-separator"><div class="service-summary">.*?http:\/\/127\.0\.0\.1:8080\/.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
+  assert.match(status, /role="status">Cluster Watcher is running\. Loading cluster status…<\/p><div class="service-summary">.*?http:\/\/127\.0\.0\.1:8080\/.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
   assert.match(status, /data-command="clusterWatcher\.stopService"/);
   assert.doesNotMatch(status, /class="error"/);
   assert.doesNotMatch(status, /Recent backend output|startup diagnostic/);
@@ -262,9 +262,8 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /sessionsOpen: open/);
   assert.doesNotMatch(html, /copySessions/);
   assert.ok(html.lastIndexOf('class="configure-clusters"') > html.lastIndexOf('class="cluster-group"'));
-  assert.match(html, /<hr class="cluster-config-separator"><div class="service-summary">.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
+  assert.match(html, /<div class="service-summary">.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
   assert.match(html, /\.cluster-group\+\.cluster-group\{border-top:1px solid color-mix\(in srgb,var\(--vscode-foreground\) 35%,transparent\);padding-top:4px\}/);
-  assert.match(html, /\.cluster-config-separator\{[^}]*border-top:1px solid color-mix\(in srgb,var\(--vscode-foreground\) 40%,transparent\)/);
   assert.match(html, /<button class="configure-clusters" data-scroll-anchor="configure-clusters" type="button" data-command="clusterWatcher\.editConfig" data-args="\[\]">configure clusters<\/button><\/div>/);
   assert.match(html, /\.cluster-footer-links\{display:flex;align-items:center;gap:3px;margin:4px 0 0;white-space:nowrap/);
   assert.match(html, /const statusAnchor = document\.querySelector\('\[data-scroll-anchor="configure-clusters"\]'\)/);
@@ -432,7 +431,6 @@ test('early cluster overview keeps clickable job segments while details load', (
     assert.match(html, new RegExp(`data-args="\\[&quot;${group}&quot;,&quot;alpha&quot;\\]"`));
   }
   assert.match(html, /Loading cluster details…/);
-  assert.match(html, /\.cluster-group:not\(\[open\]\)\+\.cluster-config-separator\{margin-top:5px\}/);
   assert.doesNotMatch(html, /<article class="card partition-card"/);
 });
 
@@ -661,24 +659,22 @@ test('long availability fractions keep their complete value available on hover',
   assert.match(html, /aria-label="2 of 7 free" title="2\/7 Free">2\/7 Free<\/span>/);
 });
 
-test('Cluster Status puts the service toggle and dashboard URL below the divider', () => {
+test('Cluster Status shows only the toggle and URL for a running local service', () => {
   const html = renderStatus({ clusters: [
     { name: 'cluster_0', reachable: true, partitions: [] },
   ] }, {}, {}, { service: {
     state: 'attached', pid: 1234, startedAt: '2026-10-13T10:00:00Z', url: 'http://127.0.0.1:8080/',
   } });
 
-  assert.match(html, /class="service-toggle on"[^>]*data-command="clusterWatcher\.stopService"[^>]*aria-label="Stop service"/);
-  assert.match(html, /<span class="service-heading"><button class="service-toggle on"[^>]*><\/button><strong>Local Server<\/strong><\/span><button class="service-url"[^>]*data-command="clusterWatcher\.openDashboard"[^>]*>http:\/\/127\.0\.0\.1:8080\/<\/button>/);
-  assert.match(html, /data-fast-tooltip="Process: 1234&#10;Started: [^"]+"/);
-  assert.ok(html.indexOf('class="cluster-group"') < html.indexOf('class="cluster-config-separator"'));
-  assert.ok(html.indexOf('class="cluster-config-separator"') < html.indexOf('class="service-summary"'));
+  assert.match(html, /class="service-toggle on"[^>]*data-command="clusterWatcher\.stopService"[^>]*aria-label="Stop local server"/);
+  assert.match(html, /<span class="service-heading"><button class="service-toggle on"[^>]*><\/button><\/span><button class="service-url"[^>]*data-command="clusterWatcher\.openDashboard"[^>]*>http:\/\/127\.0\.0\.1:8080\/<\/button>/);
+  assert.match(html, /data-fast-tooltip="local server&#10;Process: 1234&#10;Started: [^"]+"/);
   assert.ok(html.indexOf('class="service-summary"') < html.indexOf('class="configure-clusters"'));
   assert.doesNotMatch(html, /class="service-url"[^>]*href="#"/);
 
   const stopped = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'offline' } });
-  assert.match(stopped, /class="service-toggle off"[^>]*data-command="clusterWatcher\.startService"[^>]*data-fast-tooltip="Start service"/);
-  assert.match(stopped, /<span class="service-heading"><button class="service-toggle off"[^>]*><\/button><strong>Local Server<\/strong><\/span>/);
+  assert.match(stopped, /class="service-toggle off"[^>]*data-command="clusterWatcher\.startService"[^>]*data-fast-tooltip="Start local server"/);
+  assert.match(stopped, /<span class="service-heading"><button class="service-toggle off"[^>]*><\/button><strong>local server<\/strong><\/span>/);
   assert.match(stopped, /\.service-summary\{[^}]*white-space:nowrap/);
   assert.match(stopped, /\.service-summary\{[^}]*flex-wrap:wrap/);
   assert.match(stopped, /\.service-url\{[^}]*max-width:100%/);
@@ -686,22 +682,36 @@ test('Cluster Status puts the service toggle and dashboard URL below the divider
 
   const starting = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'starting' } });
   assert.match(starting, /class="service-toggle on"[^>]*data-command="clusterWatcher\.stopService"[^>]* disabled/);
-  assert.match(starting, /<strong>Local Server<\/strong>/);
+  assert.match(starting, /<strong>local server<\/strong>/);
 });
 
 test('tunnel selection hides every other service toggle and restores choices when off', () => {
   const tunnels = [{ name: 'lab' }, { name: 'office' }];
   const off = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'offline', tunnels } });
   assert.equal((off.match(/class="service-toggle /g) || []).length, 3);
-  assert.match(off, /Connect tunnel lab/);
-  assert.match(off, /Connect tunnel office/);
+  assert.match(off, /Tunnel to lab/);
+  assert.match(off, /Tunnel to office/);
   const on = renderStatus({ clusters: [] }, {}, {}, { service: {
     state: 'attached', tunnels, activeTunnel: 'lab', url: 'http://127.0.0.1:49100/',
   } });
   assert.equal((on.match(/class="service-toggle /g) || []).length, 1);
-  assert.match(on, /Disconnect tunnel lab/);
-  assert.doesNotMatch(on, /Connect tunnel office|clusterWatcher\.stopService/);
+  assert.match(on, /Disconnect tunnel to lab/);
+  assert.doesNotMatch(on, /Tunnel to office|clusterWatcher\.stopService/);
   assert.match(on, /http:\/\/127\.0\.0\.1:49100\//);
+});
+
+test('tunnel controls use the real host in action and URL tooltips, with no connected label', () => {
+  const tunnels = [{ name: 'workstation', host: 'wks-24-0306.mpi-inf.mpg.de' }];
+  const off = renderWelcome('Cluster Status', '', {}, { service: { state: 'offline', tunnels } });
+  assert.match(off, /data-fast-tooltip="Tunnel to wks-24-0306\.mpi-inf\.mpg\.de"/);
+  const on = renderStatus({ clusters: [] }, {}, {}, { service: {
+    state: 'attached', tunnels, activeTunnel: 'workstation', url: 'http://127.0.0.1:49100/',
+  } });
+  assert.match(on, /data-fast-tooltip="tunnel to wks-24-0306\.mpi-inf\.mpg\.de&#10;Process:/);
+  const row = /<div class="service-summary tunnel-summary">(.*?)<\/div>/.exec(on)[1];
+  assert.doesNotMatch(row, /<strong>/);
+  assert.match(row, /class="service-toggle on"/);
+  assert.match(row, /class="service-url"/);
 });
 
 test('Cluster Status replaces logged-out session details with scoped login actions', () => {
@@ -1042,20 +1052,18 @@ test('webview buttons post allow-listed commands instead of using command URIs',
   assert.match(html, /rememberScroll\(movesJob \? button\.closest\('\[data-job-ref\]'\) : undefined\);\s+let args/);
 });
 
-test('offline Cluster Status owns the service control while My Jobs points to it', () => {
+test('offline controls omit redundant guidance and the footer divider', () => {
   const html = renderWelcome('My Jobs', 'connect ECONNREFUSED <127.0.0.1>');
-  assert.match(html, /No service found\. Use Cluster Status to start it\./);
+  assert.doesNotMatch(html, /No service found/);
   assert.doesNotMatch(html, /data-command="clusterWatcher\.(?:startService|runSetup|editConfig|openSettings)"/);
   assert.match(html, /ECONNREFUSED &lt;127\.0\.0\.1&gt;/);
   const status = renderWelcome('Cluster Status', '', {}, { service: {
     state: 'offline', recentLines: [{ stream: 'stderr', text: 'offline diagnostic' }],
   } });
-  assert.doesNotMatch(status, /Connection details/);
+  assert.doesNotMatch(status, /Connection details|No service found|cluster-config-separator/);
   assert.match(status, /class="service-toggle off"[^>]*data-command="clusterWatcher\.startService"/);
-  assert.ok(status.indexOf('class="welcome"') < status.indexOf('class="cluster-config-separator"'));
-  assert.ok(status.indexOf('class="cluster-config-separator"') < status.indexOf('class="service-summary"'));
   assert.equal((status.match(/data-command="clusterWatcher\.startService"/g) || []).length, 1);
-  assert.match(status, /<hr class="cluster-config-separator"><div class="service-summary">.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
+  assert.match(status, /<div class="service-summary">.*?<\/div><div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions<\/button><span class="footer-divider" aria-hidden="true">\|<\/span><button class="configure-clusters"/s);
   assert.match(status, /class="configure-clusters"[^>]*data-command="clusterWatcher\.editConfig"/);
   assert.doesNotMatch(status, /Recent backend output|offline diagnostic/);
 });

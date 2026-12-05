@@ -225,7 +225,7 @@ function sessionsDialog(inventory) {
 
 /** Render service controls, then freshness, then the Cluster Status links. */
 function clusterFooter(service = {}, sessions, updatedAt) {
-  return `<hr class="cluster-config-separator">${serviceSummary(service)}${freshnessView(updatedAt)}<div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions</button><span class="footer-divider" aria-hidden="true">|</span><button class="configure-clusters" data-scroll-anchor="configure-clusters" ${commandButtonAttributes('clusterWatcher.editConfig')}>configure clusters</button></div>${sessionsDialog(sessions)}`;
+  return `${serviceSummary(service)}${freshnessView(updatedAt)}<div class="cluster-footer-links"><button class="view-sessions" type="button" data-open-sessions>view sessions</button><span class="footer-divider" aria-hidden="true">|</span><button class="configure-clusters" data-scroll-anchor="configure-clusters" ${commandButtonAttributes('clusterWatcher.editConfig')}>configure clusters</button></div>${sessionsDialog(sessions)}`;
 }
 
 /**
@@ -389,10 +389,10 @@ body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode
 button.button{border:0;font:inherit;cursor:pointer}
 .service-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:3px 0 5px;min-width:0;white-space:nowrap;font-size:.78em}.service-heading{display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:100%;min-width:0}.service-heading>strong{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.service-url{box-sizing:border-box;display:block;flex:0 0 auto;max-width:100%;min-width:0;margin:0;padding:0;overflow:hidden;border:0;background:none;color:var(--vscode-textLink-foreground);font:inherit;text-decoration:underline;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}.service-toggle{position:relative;box-sizing:border-box;flex:0 0 22px;width:22px;height:12px;margin:0;padding:0;border:0;border-radius:999px;background:var(--vscode-descriptionForeground);cursor:pointer}.service-toggle::after{content:'';position:absolute;top:2px;left:2px;width:8px;height:8px;border-radius:50%;background:var(--vscode-sideBar-background);transition:left .12s ease}.service-toggle.on{background:var(--cluster-watcher-green)}.service-toggle.on::after{left:12px}.service-toggle:disabled{cursor:wait;opacity:.65}.cluster-login-actions{display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;gap:3px;margin-left:auto}.cluster-login-actions>.compact-action{box-sizing:border-box;max-width:100%;padding:2px 4px;font-size:.68em;line-height:1.3;white-space:normal;overflow-wrap:anywhere;text-align:left}
 .service-setup-actions{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 8px}.service-setup-actions>.button{box-sizing:border-box;max-width:100%;padding:3px 5px;font-size:.78em;white-space:normal;text-align:left}
-.cluster-config-separator{height:0;margin:9px 0 5px;border:0;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 40%,transparent)}.cluster-footer-links{display:flex;align-items:center;gap:3px;margin:4px 0 0;white-space:nowrap;font-size:.7em}.cluster-footer-links button{flex:0 0 auto;margin:0;padding:0;border:0;background:none;color:var(--vscode-textLink-foreground);font:inherit;text-align:left;text-decoration:none;cursor:pointer}.cluster-footer-links button:hover{text-decoration:underline}.footer-divider{color:var(--vscode-descriptionForeground)}
+.cluster-footer-links{display:flex;align-items:center;gap:3px;margin:4px 0 0;white-space:nowrap;font-size:.7em}.cluster-footer-links button{flex:0 0 auto;margin:0;padding:0;border:0;background:none;color:var(--vscode-textLink-foreground);font:inherit;text-align:left;text-decoration:none;cursor:pointer}.cluster-footer-links button:hover{text-decoration:underline}.footer-divider{color:var(--vscode-descriptionForeground)}
 .partition-fair-share{display:flex;align-items:flex-start;gap:0;margin-top:5px;font-size:.72em}.fair-share-title{box-sizing:border-box;flex:0 0 56px;width:56px;padding-right:2px;color:var(--vscode-descriptionForeground);white-space:nowrap}.fair-share-bars{display:grid;flex:1 1 auto;min-width:0;gap:4px;padding-top:3px}.fair-share-row{min-width:0}.fair-share-track{box-sizing:border-box;position:relative;display:block;width:100%;height:6px;overflow:visible;border-radius:4px;background:linear-gradient(90deg,var(--vscode-editorError-foreground),var(--vscode-descriptionForeground) 50%,var(--cluster-watcher-green))}.fair-share-marker{position:absolute;top:-3px;width:2px;height:12px;transform:translateX(-1px);background:var(--vscode-foreground);box-shadow:0 0 0 1px var(--vscode-sideBar-background);cursor:help}.fair-share-marker::before{content:'';position:absolute;inset:-2px -3px}.fair-share-marker:hover{outline:1px solid var(--vscode-focusBorder)}.fair-share-track.unavailable{background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent)}
 .cluster-group+.cluster-group{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 35%,transparent);padding-top:4px}
-.cluster-group:not([open])+.cluster-config-separator{margin-top:5px}
+
 .sessions-dialog{box-sizing:border-box;width:calc(100vw - 16px);max-width:none;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;height:fit-content;min-height:0;max-height:calc(100vh - 8px);overflow:auto;padding:4px 8px;border:1px solid var(--vscode-panel-border);border-left:6px solid #000;border-right:6px solid #000;border-radius:6px;background:var(--vscode-editorWidget-background,var(--vscode-sideBar-background));color:var(--vscode-descriptionForeground);font-size:.82em;box-shadow:0 8px 28px #0008}html:has(.sessions-dialog[open]){overflow:hidden}.sessions-dialog::backdrop{background:#0009}.sessions-dialog-header{display:flex;align-items:center;gap:8px;margin-bottom:4px}.sessions-dialog h2{margin:0;font-size:1em}.sessions-dialog-close{padding:0 2px;border:0;background:none;color:inherit;font:inherit;font-size:1.6em;cursor:pointer}.sessions-dialog-text{margin:0;padding:6px 0;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 35%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;user-select:text;font:inherit;line-height:1.5}.sessions-dialog-text:last-of-type{padding-bottom:0}
 </style></head><body>${body}${freshnessView(freshness.updatedAt)}<script nonce="${nonce}">
 (() => {
@@ -687,9 +687,13 @@ function serviceSummary(service = {}) {
   const state = String(service.state || 'offline').toLowerCase();
   const serviceOn = ['running', 'attached', 'starting', 'authenticating', 'stopping'].includes(state);
   const serviceTransitioning = ['starting', 'authenticating', 'stopping'].includes(state);
-  const toggleText = serviceOn ? 'Stop service' : 'Start service';
+  const toggleText = serviceOn ? 'Stop local server' : 'Start local server';
   const toggle = `<button class="service-toggle ${serviceOn ? 'on' : 'off'}" ${commandButtonAttributes(serviceOn ? 'clusterWatcher.stopService' : 'clusterWatcher.startService')} aria-pressed="${serviceOn}" aria-label="${toggleText}" data-fast-tooltip="${toggleText}"${serviceTransitioning ? ' disabled' : ''}></button>`;
+  const tunnels = Array.isArray(service.tunnels) ? service.tunnels : [];
+  const selected = service.activeTunnel || service.connectingTunnel;
+  const selectedProfile = tunnels.find((profile) => profile.name === selected);
   const serviceDetails = [
+    selected ? `tunnel to ${selectedProfile?.host || selected}` : 'local server',
     `Process: ${service.pid ?? 'unavailable'}`,
     `Started: ${service.startedAt ? localTime(service.startedAt, true) : 'unavailable'}`,
   ].join('\n');
@@ -697,15 +701,15 @@ function serviceSummary(service = {}) {
   const linkedUrl = service.url && ['running', 'attached'].includes(state)
     ? `<button class="service-url" ${commandButtonAttributes('clusterWatcher.openDashboard')} aria-label="${escapeHtml(`${service.url}. `)}${serviceDetailsAttribute}" data-fast-tooltip="${serviceDetailsAttribute}">${escapeHtml(service.url)}</button>`
     : '';
-  const tunnels = Array.isArray(service.tunnels) ? service.tunnels : [];
-  const selected = service.activeTunnel || service.connectingTunnel;
   const tunnelRows = tunnels.filter((profile) => !selected || profile.name === selected).map((profile) => {
     const active = profile.name === selected;
-    const label = active ? `Disconnect tunnel ${profile.name}` : `Connect tunnel ${profile.name}`;
+    const host = profile.host || profile.name;
+    const label = active ? `Disconnect tunnel to ${host}` : `Tunnel to ${host}`;
     const button = `<button class="service-toggle ${active ? 'on' : 'off'}" ${commandButtonAttributes('clusterWatcher.toggleTunnel', [profile.name])} aria-pressed="${active}" aria-label="${escapeHtml(label)}" data-fast-tooltip="${escapeHtml(label)}"${service.connectingTunnel ? ' disabled' : ''}></button>`;
-    return `<div class="service-summary tunnel-summary"><span class="service-heading">${button}<strong>${escapeHtml(profile.name)}</strong></span>${active && service.activeTunnel ? linkedUrl : ''}</div>`;
+    const url = active && service.activeTunnel ? linkedUrl : '';
+    return `<div class="service-summary tunnel-summary"><span class="service-heading">${button}${url ? '' : `<strong>tunnel to ${escapeHtml(host)}</strong>`}</span>${url}</div>`;
   }).join('');
-  return `${selected ? '' : `<div class="service-summary"><span class="service-heading">${toggle}<strong>Local Server</strong></span>${linkedUrl}</div>`}${tunnelRows}`;
+  return `${selected ? '' : `<div class="service-summary"><span class="service-heading">${toggle}${linkedUrl ? '' : '<strong>local server</strong>'}</span>${linkedUrl}</div>`}${tunnelRows}`;
 }
 
 /** Remove SSH user prefixes from Cluster Status diagnostics. */
@@ -752,15 +756,14 @@ function renderJobsApiDisabled(title, command, freshness = {}) {
 }
 
 /**
- * Render a compact offline notice in My Jobs or Cluster Status. Service
+ * Render offline controls in My Jobs or Cluster Status. Service
  * startup lives in Cluster Status; ``detail`` remains available in a
  * collapsed diagnostic section.
  */
 function renderWelcome(title, detail, freshness = {}, server = {}) {
   const controls = title === 'Cluster Status'
     ? serverNotices(server) : '';
-  const guidance = title === 'Cluster Status' ? 'No service found.' : 'No service found. Use Cluster Status to start it.';
-  const body = `${controls}<div class="welcome"><p class="muted" role="status">${guidance}</p>`
+  const body = `${controls}<div class="welcome">`
     + (detail ? `<details class="welcome-detail"><summary class="muted">Connection details</summary><p class="error">${escapeHtml(detail)}</p></details>` : '')
     + `</div>${title === 'Cluster Status' ? clusterFooter(server.service, server.sessions, freshness.updatedAt) : ''}`;
   return document(title, body, title === 'Cluster Status' ? {} : freshness);
