@@ -313,6 +313,23 @@ test('cluster bars share the widest name column and use the remaining width', ()
   assert.match(html, /document\.documentElement\.style\.setProperty\('--cluster-label-column', width \+ 'px'\)/);
 });
 
+test('small cluster job segments remain visible and job cards fit responsive columns', () => {
+  const status = renderStatus({ clusters: [{ name: 'inf', reachable: true,
+    user_jobs: { running: 1, pending: 99 }, partitions: [] }] });
+  assert.match(status, /class="cluster-job-running" style="width:1%"/);
+  assert.match(status, /\.cluster-job-track>button\{[^}]*min-width:5px/);
+
+  const jobs = renderJobs({ jobs: [
+    { cluster: 'inf', job_id: '1', name: 'first', state: 'RUNNING' },
+    { cluster: 'inf', job_id: '2', name: 'second', state: 'RUNNING' },
+    { cluster: 'other', job_id: '3', name: 'third', state: 'RUNNING' },
+  ] });
+  assert.match(jobs, /\.job-card-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,230px\),1fr\)\)/);
+  assert.match(jobs, /<summary>Running \(3\)<\/summary><div class="job-card-grid"><details class="card"/);
+  assert.match(jobs, /const clusterCards = \[\.\.\.target\.querySelectorAll\('details\.card\[data-job-ref\]'\)\]\s+\.filter\(\(card\) => card\.dataset\.jobRef\.startsWith\(cluster \+ '\/'\)\)/);
+  assert.match(jobs, /clusterCards\.forEach\(\(card\) => card\.classList\.add\('flash'\)\)/);
+});
+
 test('Condor pool cards show negotiator share and omit Slurm-only script actions', () => {
   const partition = {
     name: 'pool', available: true, rank: 1,
@@ -426,7 +443,7 @@ test('cluster ratio puts failed dependencies in a clickable light gray leftmost 
   assert.match(html, /\.cluster-job-failed-dependency\{display:block;height:100%;background:#c4c4c4\}/);
   assert.match(html, /const target = \[\.\.\.document\.querySelectorAll\('details\.job-group\[data-disclosure-key\]'\)\]/);
   assert.match(html, /if \(!target\.open\) \{ target\.open = true; remember\(target\); \}/);
-  assert.match(html, /clusterCard\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
+  assert.match(html, /clusterCards\[0\]\.scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
 });
 
 test('cluster ratio hover estimates remaining and requested GPU hours', () => {
