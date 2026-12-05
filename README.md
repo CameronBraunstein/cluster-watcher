@@ -79,6 +79,10 @@ On macOS with Homebrew, use `brew install tmux`. Then select **Cluster Watcher: 
 
 ### Connect to a service through SSH
 
+The extension needs a **local backend on the extension host** to read tunnel profiles, even when all monitoring happens remotely. Its saved backend selection and `clusterWatcher.executable` refer to that local machine. The `executable` inside a `[[tunnel]]` entry refers to the remote machine. If you see `spawn ... ENOENT`, the local executable or its launcher is missing; use **Manage Backend Installation → Choose Existing Executable** to select a command that runs on the extension host. Startup validates this choice before reading tunnels, recovers a missing path from the standard local install location when available, and saves the recovered selection. Simultaneous startup actions share one recovery prompt.
+
+Once the local file is loaded, **Server Status** shows **Start Server** and a toggle for each tunnel. If a toggle is missing, check `clusterWatcher.configPath` and run `cluster-watcher tunnels --json` on the extension host with the same configuration. A profile-reading error appears in Server Status. The local server does not need to be running to switch on a tunnel.
+
 Add one or more tunnel profiles to the **local** `clusters.toml` to monitor a Cluster Watcher service on another machine. The remote machine needs `cluster-watcher` and `tmux` installed, plus its own `clusters.toml` for the clusters it monitors. A tunnel profile can be the only entry in the local file.
 
 ```toml

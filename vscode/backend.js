@@ -631,6 +631,16 @@ class BackendManager {
 
   /** Validate current selection; offer the available first-use choices if missing. */
   async ensureAvailable(configuredExecutable = 'cluster-watcher') {
+    // Activation, configuration events, and Start Server can overlap. Share one
+    // validation/recovery so they cannot open competing executable pickers.
+    if (this.availability) return this.availability;
+    this.availability = this.resolveAvailable(configuredExecutable)
+      .finally(() => { this.availability = undefined; });
+    return this.availability;
+  }
+
+  /** Resolve or repair the saved host-local selection before invoking the CLI. */
+  async resolveAvailable(configuredExecutable) {
     if (this.managedNeedsUpdate() && !await this.offerManagedUpdate()) {
       throw new Error('The managed backend must be updated to match this extension before use.');
     }
@@ -639,6 +649,13 @@ class BackendManager {
       await smokeTestExecutable(executable);
       return executable;
     } catch (originalError) {
+      if (originalError.code === 'ENOENT') {
+        const standalone = await this.availableStandalone();
+        if (standalone) {
+          await this.useStandalone(standalone);
+          return standalone;
+        }
+      }
       const changed = await this.offerFirstUse(configuredExecutable, true);
       if (changed) {
         const selected = this.executable(configuredExecutable);
@@ -652,7 +669,10 @@ class BackendManager {
   /** Prompt only when no valid choice has ever been made, unless forced. */
   async offerFirstUse(configuredExecutable = 'cluster-watcher', force = false) {
     if (!force && this.managedNeedsUpdate()) return this.offerManagedUpdate();
-    if (!force && this.selection()) return false;
+    if (!force && this.selection()) {
+      const previous = this.executable(configuredExecutable);
+      return await this.ensureAvailable(configuredExecutable) !== previous;
+    }
     if (!force) {
       try {
         await smokeTestExecutable(configuredExecutable);

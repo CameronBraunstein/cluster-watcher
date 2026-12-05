@@ -385,6 +385,27 @@ test('first use discovers a standalone command outside the extension PATH', asyn
   assert.equal(promptCount, 1);
 });
 
+test('a missing saved path is repaired once and survives a new manager instance', async () => {
+  const values = new Map([[BACKEND_STATE_KEY, {
+    source: 'external', externalExecutablePath: '/missing-other-workstation/cluster-watcher',
+  }]]);
+  const context = {
+    extensionPath: '/unused',
+    globalState: { get: (key) => values.get(key), update: async (key, value) => values.set(key, value) },
+    environmentVariableCollection: { delete() {}, prepend() {} },
+  };
+  let recoveries = 0;
+  const vscode = { window: { showInformationMessage() {} } };
+  const options = { standaloneExecutable: process.execPath, onWillChange: async () => { recoveries += 1; } };
+  const manager = new BackendManager(vscode, context, '0.2.4', options);
+  const results = await Promise.all([manager.ensureAvailable(), manager.ensureAvailable()]);
+  assert.deepEqual(results, [process.execPath, process.execPath]);
+  assert.equal(recoveries, 1);
+  const reopened = new BackendManager(vscode, context, '0.2.4', options);
+  assert.equal(await reopened.ensureAvailable(), process.execPath);
+  assert.equal(recoveries, 1);
+});
+
 test('stale managed backend offers the valid standalone command without replacing it silently', async () => {
   const values = new Map([[BACKEND_STATE_KEY, { source: 'managed' }]]);
   const context = {

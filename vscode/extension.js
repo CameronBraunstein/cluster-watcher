@@ -156,7 +156,8 @@ class ServiceController {
       return;
     }
     const configured = vscode.workspace.getConfiguration(CONFIGURATION_SECTION).get('executable', 'cluster-watcher');
-    await this.manager.ensureAvailable(configured);
+    const executable = await this.manager.ensureAvailable(configured);
+    await this.loadTunnels(executable);
     const settings = configuration();
     await validateExecutable(settings.executable);
     await validatePersistentServiceSupport(settings);
@@ -346,8 +347,10 @@ class ServiceController {
   }
 
   /** Read tunnel choices from the selected local configuration. */
-  async loadTunnels() {
-    const result = await runCli(configuration(), ['tunnels', '--json']);
+  async loadTunnels(resolvedExecutable) {
+    const configured = vscode.workspace.getConfiguration(CONFIGURATION_SECTION).get('executable', 'cluster-watcher');
+    const executable = resolvedExecutable || await this.manager.ensureAvailable(configured);
+    const result = await runCli({ ...configuration(), executable }, ['tunnels', '--json']);
     if (result.code !== 0) {
       if (/configuration file not found/i.test(result.stderr)) {
         this.tunnels = [];
@@ -1156,21 +1159,14 @@ function activate(context) {
   );
   coordinator.schedule();
   void coordinator.refresh();
-  const initialization = backendManager.initialize();
-  void initialization.then(() => controller.loadTunnels()).catch((error) => {
-    if (error instanceof ExecutableValidationError) return;
-    controller.publish({ error: `Could not read tunnels: ${error.message}` });
+  void backendManager.initialize().then(async () => {
+    await controller.loadTunnels();
+    if (configuration().autoStart) await controller.start();
+    else await controller.refreshStatus();
+  }).catch((error) => {
+    controller.publish({ error: `Could not initialize Cluster Watcher: ${error.message}` });
+    reportStartError(error);
   });
-  if (configuration().autoStart) {
-    void initialization.then(() => controller.start()).catch(reportStartError);
-  } else {
-    void initialization.then(async () => {
-      await controller.refreshStatus();
-      if (await client.isClusterWatcherService()) return;
-      const configured = vscode.workspace.getConfiguration(CONFIGURATION_SECTION).get('executable', 'cluster-watcher');
-      if (await backendManager.offerFirstUse(configured)) await controller.loadTunnels();
-    }).catch(reportError);
-  }
 }
 
 /** VS Code disposes all registered resources through the extension context. */
