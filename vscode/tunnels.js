@@ -34,12 +34,19 @@ function sshArguments(profile) {
 function remoteStartCommand(profile) {
   validateTunnel(profile);
   const session = `cluster-watcher-tunnel-${profile.remote_port}`;
-  const command = [profile.executable || 'cluster-watcher',
-    ...(profile.config_path ? ['--config', profile.config_path] : []),
+  const discovery = profile.executable ? '' : 'if [ -n "${XDG_BIN_HOME:-}" ] && [ -x "$XDG_BIN_HOME/cluster-watcher" ]; then '
+    + 'cw_executable="$XDG_BIN_HOME/cluster-watcher"; '
+    + 'elif [ -x "$HOME/.local/bin/cluster-watcher" ]; then '
+    + 'cw_executable="$HOME/.local/bin/cluster-watcher"; '
+    + 'elif command -v cluster-watcher >/dev/null 2>&1; then '
+    + 'cw_executable="$(command -v cluster-watcher)"; '
+    + 'else echo "Cluster Watcher executable not found on remote host; set tunnel.executable" >&2; exit 127; fi; ';
+  const executable = profile.executable ? shellQuote(profile.executable, 'linux') : '"$cw_executable"';
+  const command = [...(profile.config_path ? ['--config', profile.config_path] : []),
     'serve', '--host', '127.0.0.1', '--port', String(profile.remote_port),
     '--jobs-api', '--no-browser', '--skip-login'];
-  return `tmux has-session -t ${shellQuote(`=${session}`, 'linux')} 2>/dev/null || `
-    + `tmux new-session -d -s ${shellQuote(session, 'linux')} -- ${command.map((arg) => shellQuote(arg, 'linux')).join(' ')}`;
+  return discovery + `tmux has-session -t ${shellQuote(`=${session}`, 'linux')} 2>/dev/null || `
+    + `tmux new-session -d -s ${shellQuote(session, 'linux')} -- ${executable} ${command.map((arg) => shellQuote(arg, 'linux')).join(' ')}`;
 }
 
 /** Reserve a local loopback port for the SSH listener. */

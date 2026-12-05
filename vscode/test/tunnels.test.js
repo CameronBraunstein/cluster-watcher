@@ -3,6 +3,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { EventEmitter } = require('node:events');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { TunnelManager, remoteStartCommand, sshArguments, validateTunnel } = require('../tunnels');
 
 const profile = { name: 'lab', host: 'login.example.org', username: 'alice',
@@ -15,6 +19,29 @@ test('tunnel SSH uses noninteractive authentication and a loopback remote servic
   assert.match(remoteStartCommand(profile), /'serve' '--host' '127\.0\.0\.1' '--port' '9090'/);
   assert.match(remoteStartCommand(profile), /'--jobs-api' '--no-browser' '--skip-login'/);
   assert.match(remoteStartCommand(profile), /'--config' '\/home\/alice\/clusters\.toml'/);
+});
+
+test('omitted tunnel executable finds a source install outside the remote PATH', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cluster-watcher-tunnel-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const shellBin = path.join(root, 'shell-bin');
+  const sourceBin = path.join(root, 'source-bin');
+  await fs.mkdir(shellBin);
+  await fs.mkdir(sourceBin);
+  const trace = path.join(root, 'tmux-args');
+  const tmux = path.join(shellBin, 'tmux');
+  const executable = path.join(sourceBin, 'cluster-watcher');
+  await fs.writeFile(tmux, '#!/bin/sh\nif [ "$1" = "has-session" ]; then exit 1; fi\nprintf "%s\\n" "$@" > "$TRACE_FILE"\n');
+  await fs.writeFile(executable, '#!/bin/sh\nexit 0\n');
+  await fs.chmod(tmux, 0o755);
+  await fs.chmod(executable, 0o755);
+  const command = remoteStartCommand({ ...profile, executable: null, config_path: null });
+  const result = spawnSync('/bin/sh', ['-c', command], {
+    env: { ...process.env, HOME: root, XDG_BIN_HOME: sourceBin, PATH: `${shellBin}:/usr/bin:/bin`, TRACE_FILE: trace },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(await fs.readFile(trace, 'utf8'), new RegExp(executable));
 });
 
 test('a malformed tunnel cannot inject local SSH options', () => {

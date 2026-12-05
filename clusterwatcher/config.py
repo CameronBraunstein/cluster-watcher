@@ -77,9 +77,10 @@ def _parse_tunnels(data: dict[str, object]) -> list[TunnelProfile]:
     for index, raw in enumerate(raw_tunnels, start=1):
         if not isinstance(raw, dict) or set(raw) - allowed:
             raise ValueError(f"tunnel #{index} has unknown fields or is not a TOML table")
-        name, host, username = (raw.get(key) for key in ("name", "host", "username"))
+        host, username = (raw.get(key) for key in ("host", "username"))
+        name = raw.get("name", host)
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
-            raise ValueError(f"tunnel #{index} needs a simple non-empty name")
+            raise ValueError(f"tunnel #{index} needs a simple name or valid host")
         if name in names:
             raise ValueError(f"duplicate tunnel name {name!r}")
         names.add(name)
@@ -90,8 +91,8 @@ def _parse_tunnels(data: dict[str, object]) -> list[TunnelProfile]:
         port, remote_port = raw.get("port", 22), raw.get("remote_port", 8080)
         if any(isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535 for value in (port, remote_port)):
             raise ValueError(f"tunnel {name!r} ports must be between 1 and 65535")
-        executable = raw.get("executable", "cluster-watcher")
-        if not isinstance(executable, str) or not executable.strip() or "\x00" in executable:
+        executable = raw.get("executable")
+        if executable is not None and (not isinstance(executable, str) or not executable.strip() or "\x00" in executable):
             raise ValueError(f"tunnel {name!r} has an invalid executable")
         config_path, identity_file = raw.get("config_path"), raw.get("identity_file")
         if config_path is not None and (not isinstance(config_path, str) or not config_path.startswith("/") or "\x00" in config_path):
@@ -99,7 +100,8 @@ def _parse_tunnels(data: dict[str, object]) -> list[TunnelProfile]:
         if identity_file is not None and (not isinstance(identity_file, str) or not identity_file.strip() or "\x00" in identity_file):
             raise ValueError(f"tunnel {name!r} has an invalid identity_file")
         tunnels.append(TunnelProfile(name, host.strip(), username, port, remote_port,
-                                     executable.strip(), config_path, identity_file))
+                                     executable.strip() if executable is not None else None,
+                                     config_path, identity_file))
     return tunnels
 
 

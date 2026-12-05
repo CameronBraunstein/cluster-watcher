@@ -83,15 +83,17 @@ Add one or more tunnel profiles to the **local** `clusters.toml` to monitor a Cl
 
 ```toml
 [[tunnel]]
-name = "lab"
 host = "login.lab.example.org"
 username = "alex"
+# name = "lab"            # Defaults to host
 # port = 22                 # SSH port
 # remote_port = 8080        # Remote Cluster Watcher HTTP port
-# executable = "cluster-watcher"  # Command or absolute path on the remote host
+# executable = "/home/alex/.local/bin/cluster-watcher"  # Optional remote command/path
 # config_path = "/home/alex/.config/cluster-watcher/clusters.toml"
 # identity_file = "~/.ssh/id_ed25519"  # Key on the machine running the extension
 ```
+
+When `name` is omitted, the host becomes the toggle label. When `executable` is omitted, remote startup checks `$XDG_BIN_HOME/cluster-watcher`, then `$HOME/.local/bin/cluster-watcher`, then the remote SSH shell's `PATH`. Set `executable` explicitly for a custom install location or to select a different installed version. If a compatible service is already listening on the remote port, the extension attaches to it without launching an executable.
 
 The VS Code Cluster Status footer shows a toggle for each tunnel below **Start Server**. Select one to use that remote service for **My Jobs**, **Cluster Status**, logs, scripts, and dashboard links. The other toggles are hidden until you turn the tunnel off. The extension first tries to attach to a service already listening on the remote loopback port. If none responds, it starts `cluster-watcher serve --jobs-api --no-browser --skip-login` in remote `tmux`, then opens a local SSH port forward. Turning the tunnel off closes only the forward; the remote service stays in `tmux`. The local service also remains running if it was already started.
 

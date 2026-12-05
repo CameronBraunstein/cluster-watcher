@@ -101,6 +101,19 @@ config_path = "/home/alice/clusters.toml"
             self.assertEqual(result, 0)
             self.assertEqual(json.loads(output.getvalue())["tunnels"][0]["name"], "lab")
 
+    def test_tunnel_defaults_name_to_host_and_discovers_remote_executable(self):
+        """Keep the minimal SSH tunnel profile valid for a source-installed backend."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clusters.toml"
+            path.write_text('[[tunnel]]\nhost="wks-24-0306"\nusername="cbraunst"\n')
+            tunnel = load_tunnels(path)[0]
+            self.assertEqual(tunnel.name, "wks-24-0306")
+            self.assertIsNone(tunnel.executable)
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(["--config", str(path), "tunnels", "--json"]), 0)
+            self.assertEqual(json.loads(output.getvalue())["tunnels"][0]["name"], "wks-24-0306")
+
     def test_tunnel_profile_rejects_bad_ports_and_duplicate_names(self):
         """Reject unsafe SSH forwarding settings before the extension can use them."""
         with tempfile.TemporaryDirectory() as directory:

@@ -17,14 +17,18 @@ class DirectHostHardware:
 
 @dataclass(frozen=True)
 class TunnelProfile:
-    """One SSH gateway to a loopback Cluster Watcher service on another host."""
+    """One SSH gateway to a loopback Cluster Watcher service on another host.
+
+    An omitted executable lets the extension search standard remote install
+    locations and then the remote SSH shell's ``PATH``.
+    """
 
     name: str
     host: str
     username: str
     port: int = 22
     remote_port: int = 8080
-    executable: str = "cluster-watcher"
+    executable: str | None = None
     config_path: str | None = None
     identity_file: str | None = None
 
