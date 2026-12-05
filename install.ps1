@@ -203,8 +203,10 @@ try {
         }
     }
 
+    $Origin = if ($FromSource) { "source" } else { "release" }
     $manifest = [ordered]@{
         version = 3
+        origin = $Origin
         binary = $PrivateBinary
         command = $Command
         config_pointer = $ConfigPointer

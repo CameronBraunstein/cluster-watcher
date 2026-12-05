@@ -68,8 +68,13 @@ expand an offline placeholder manually.
   report or `getconf GNU_LIBC_VERSION`. If the prebuilt backend is incompatible
   or its glibc version cannot be verified, run
   `./install.sh --from-source --add-to-path` in a matching source checkout,
-  then choose the resulting command with **Choose Existing Executable**. Use
-  its absolute path if the extension host has not picked up the new `PATH`.
+  then open **Command Palette → Cluster Watcher: Manage Backend Installation
+  → Choose Existing Executable** and select the `Installed command` path
+  printed by the installer (normally `~/.local/bin/cluster-watcher`). This
+  one-time selection also applies when an older extension-managed backend was
+  previously selected: changing shell `PATH` alone does not replace that
+  saved VS Code choice. The released extension can use the source-built
+  backend for features already present in that extension.
 
 **My Jobs** uses collapsible state groups instead of terminal-style banners.
 For direct SSH clusters, each host uses the partition-card layout. Its spec

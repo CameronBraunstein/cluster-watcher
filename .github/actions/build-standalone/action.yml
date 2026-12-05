@@ -44,6 +44,7 @@ runs:
               --workpath /tmp/cluster-watcher-pyinstaller cluster-watcher.spec
             test -x "dist/$ARTIFACT"
             "dist/$ARTIFACT" --help
+            "dist/$ARTIFACT" -v | grep -Eq "^[0-9]+\.[0-9]+\.[0-9]+ \(standalone build; origin unknown\)$"
             "dist/$ARTIFACT" --config clusters.example.toml list
           '
 
@@ -62,6 +63,7 @@ runs:
         .build-venv/bin/python -m PyInstaller --noconfirm --clean cluster-watcher.spec
         test -x "dist/${{ inputs.artifact }}"
         "dist/${{ inputs.artifact }}" --help
+        "dist/${{ inputs.artifact }}" -v | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+ \(standalone build; origin unknown\)$'
         "dist/${{ inputs.artifact }}" --config clusters.example.toml list
 
     - name: Prove Linux compatibility with glibc 2.17
@@ -90,5 +92,9 @@ runs:
         if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) { throw "missing $binary" }
         & $binary --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "standalone help smoke test failed" }
+        $reportedVersion = & $binary -v
+        if ($LASTEXITCODE -ne 0 -or $reportedVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+ \(standalone build; origin unknown\)$') {
+          throw "standalone version smoke test failed: $reportedVersion"
+        }
         & $binary --config clusters.example.toml list
         if ($LASTEXITCODE -ne 0) { throw "standalone configuration smoke test failed" }

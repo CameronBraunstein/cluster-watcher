@@ -62,6 +62,8 @@ Do not put passwords or one-time codes in the TOML file. Cluster Watcher uses SS
 
 The VS Code extension can install a matching backend on first use. A development checkout works with `python3 cluster_watcher.py <command>` or `python3 -m clusterwatcher <command>`.
 
+If you install a source build manually with `./install.sh --from-source --add-to-path`, the already published VS Code extension may still have an older **managed backend** selected. The installer cannot change that selection by editing your shell `PATH`. On the extension host, open **Command Palette → Cluster Watcher: Manage Backend Installation → Choose Existing Executable**, and select `~/.local/bin/cluster-watcher` (or the `Installed command` path printed by the installer). Do this once; the choice persists. You can keep using the released extension for its existing features without rebuilding the VSIX. New sidebar features added after that release still require a newer extension build.
+
 **Before starting the service from VS Code, install `tmux` on the machine running the extension.** With Remote SSH, this is the remote development host; with WSL, it is the WSL distribution. The backend installer does not install `tmux`.
 
 ```bash
@@ -151,6 +153,7 @@ Free capacity is only one part of scheduling. A job can remain pending even when
 ## Use it from the terminal
 
 ```bash
+cluster-watcher -v               # installed version and build origin
 cluster-watcher jobs             # recent personal jobs, once
 cluster-watcher jobs 15          # refresh every 15 seconds
 cluster-watcher status           # capacity, fair share, and wait probes
@@ -158,6 +161,8 @@ cluster-watcher status 15        # live capacity board
 cluster-watcher status atlas     # one configured cluster
 cluster-watcher sessions         # reusable SSH-session state
 ```
+
+`cluster-watcher -v` (or `--version`) works without a `clusters.toml` file. A release installation prints only its number, such as `0.2.4`. A binary installed with `install.sh --from-source` prints, for example, `0.2.4 (development source build)`; running Python directly from the checkout says `development checkout`. A standalone binary without installer metadata says its origin is unknown. Reinstall an older binary to add this flag; the previous binaries cannot report a version retroactively.
 
 The live boards use the terminal's alternate screen: old frames are replaced, scroll keys navigate the board, and `q` exits. Redirected output stays plain. `jobs` groups active jobs by cluster and submission time; `status` shows one table per cluster, followed by free-node and mapped fair-share lines for each partition.
 

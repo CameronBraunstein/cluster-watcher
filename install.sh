@@ -66,6 +66,15 @@ repository; CLUSTER_WATCHER_RELEASE_URL overrides the release download base URL.
 EOF
 }
 
+# The released VS Code extension stores its backend selection independently of
+# shell PATH. A source build cannot change that private VS Code setting.
+print_vscode_source_selection() {
+    local executable_path="$1"
+    printf '\nVS Code extension: select this source-built command once if a managed-backend version warning appears.\n'
+    printf '  Command Palette > Cluster Watcher: Manage Backend Installation > Choose Existing Executable\n'
+    printf '  Select: %s\n' "${executable_path}"
+}
+
 fail() {
     printf '%s: %s\n' "${PROGRAM_NAME}" "$*" >&2
     exit 1
@@ -422,6 +431,11 @@ fi
 
 {
     printf 'version=2\n'
+    if [[ "${FROM_SOURCE}" -eq 1 ]]; then
+        printf 'origin=source\n'
+    else
+        printf 'origin=release\n'
+    fi
     printf 'binary=%s\n' "${BINARY_PATH}"
     printf 'command=%s\n' "${COMMAND_PATH}"
     printf 'config=%s\n' "${CONFIG_PATH}"
@@ -432,6 +446,9 @@ mv -f -- "${MARKER_PATH}.new" "${MARKER_PATH}"
 
 printf '\nInstalled command:\n  %s\n' "${COMMAND_PATH}"
 printf 'Platform executable:\n  %s\n' "${BINARY_PATH}"
+if [[ "${FROM_SOURCE}" -eq 1 ]]; then
+    print_vscode_source_selection "${COMMAND_PATH}"
+fi
 if [[ "${NEEDS_SETUP}" -eq 1 ]]; then
     printf 'Next, describe your clusters with: cluster-watcher setup\n'
 fi

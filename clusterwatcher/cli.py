@@ -31,6 +31,7 @@ from .slurm import SINFO_COMMAND, print_status
 from .ssh import ssh_command
 from .terminal_jobs import run_terminal_job_board
 from .terminal_status import run_terminal_status_board
+from .version import version_text
 
 
 def select_machines(machines: list[Machine], requested: Sequence[str]) -> list[Machine]:
@@ -140,6 +141,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog=os.environ.get("CLUSTER_WATCHER_COMMAND_NAME") or None,
         description="Inspect Slurm and HTCondor clusters, or run direct SSH jobs.",
     )
+    parser.add_argument("-v", "--version", action="version", version=version_text(),
+                        help="show installed version and build origin")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="TOML config path (default: clusters.toml)")
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser(

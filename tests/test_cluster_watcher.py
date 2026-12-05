@@ -124,6 +124,7 @@ config_path = "/home/alice/clusters.toml"
         self.assertTrue((root / "clusterwatcher" / "__main__.py").is_file())
         self.assertIn("standalone_artifact_name", specification)
         self.assertIn("name=artifact_name", specification)
+        self.assertIn('"pyproject.toml"', specification)
         self.assertNotIn("gpu_profiles.toml", specification)  # Personal config, never bundled.
         self.assertNotIn("COLLECT(", specification)  # EXE receives data directly in one-file mode.
 
@@ -146,6 +147,17 @@ config_path = "/home/alice/clusters.toml"
         self.assertIn("refusing to replace symbolic link", source)
         self.assertIn("mktemp -d", source)
         self.assertIn("PIP_CACHE_DIR=", source)
+        self.assertIn("origin=source", source)
+        self.assertIn("origin=release", source)
+
+    @unittest.skipIf(os.name == "nt", "POSIX source installer is tested on Linux and macOS")
+    def test_source_install_explains_released_vscode_backend_selection(self):
+        """Point a manual source install at the released extension's existing picker."""
+        executable = "/home/alice/.local/bin/cluster-watcher"
+        message = installer_function("print_vscode_source_selection", executable)
+        self.assertIn("Cluster Watcher: Manage Backend Installation", message)
+        self.assertIn("Choose Existing Executable", message)
+        self.assertIn(executable, message)
 
     def test_personal_files_stay_private_and_installer_works_without_them(self):
         """Never publish clusters.toml or AGENTS.md; ship a valid example instead."""
@@ -262,6 +274,7 @@ config_path = "/home/alice/clusters.toml"
                 self.assertIn("Verified SHA-256 checksum", result.stdout)
                 self.assertIn("cluster-watcher setup", result.stdout)
                 self.assertEqual(installed.read_bytes(), binary.read_bytes())
+                self.assertIn("origin=release", (installed.parent / ".cluster-watcher-install").read_text())
                 shim = (home / ".local" / "bin" / "cluster-watcher").read_text()
                 if sys.platform == "darwin":
                     config = home / "Library" / "Application Support" / "Cluster Watcher" / "clusters.toml"
@@ -329,6 +342,8 @@ config_path = "/home/alice/clusters.toml"
                 )
                 self.assertEqual(result.returncode == 0, succeeds, result.stderr)
                 self.assertEqual(list(scratch.glob("cluster-watcher-install.*")), [])
+                if succeeds:
+                    self.assertIn("origin=source", (root / "bin" / ".cluster-watcher-install").read_text())
 
     @unittest.skipIf(os.name == "nt", "POSIX uninstaller is tested on Linux and macOS")
     def test_uninstall_script_preserves_config_and_reverses_managed_path(self):
