@@ -130,6 +130,15 @@ function installLayout({ platform = process.platform, homedir = os.homedir(), en
   };
 }
 
+/** Return the standalone installer's command path on this extension host. */
+function standaloneCommandPath({ platform = process.platform, homedir = os.homedir(), env = process.env } = {}) {
+  if (platform === 'win32') {
+    return path.join(env.LOCALAPPDATA || path.join(homedir, 'AppData', 'Local'),
+      'Programs', 'ClusterWatcher', 'cluster-watcher.exe');
+  }
+  return path.join(env.XDG_BIN_HOME || path.join(env.HOME || homedir, '.local', 'bin'), 'cluster-watcher');
+}
+
 /** Ensure a managed directory itself is not a symbolic link/reparse point. */
 async function ensureSafeDirectory(directory) {
   try {
@@ -509,7 +518,7 @@ async function installFromCheckout(root, addToPath, fromSource, {
   env = process.env,
   homedir = os.homedir(),
 } = {}) {
-  const executable = path.join(env.XDG_BIN_HOME || path.join(env.HOME || homedir, '.local', 'bin'), 'cluster-watcher');
+  const executable = standaloneCommandPath({ env, homedir });
   const args = [path.join(root, 'install.sh'), ...(fromSource ? ['--from-source'] : []), ...(addToPath ? ['--add-to-path'] : [])];
   await new Promise((resolve, reject) => {
     run('bash', args, { cwd: root, env, timeout: 20 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
@@ -537,6 +546,7 @@ class BackendManager {
     onWillChange = async () => {},
     sourceInstall = installFromSource,
     checkoutDownload = downloadFromCheckout,
+    standaloneExecutable = standaloneCommandPath(),
   } = {}) {
     this.vscode = vscode;
     this.context = context;
@@ -544,6 +554,7 @@ class BackendManager {
     this.onWillChange = onWillChange;
     this.sourceInstall = sourceInstall;
     this.checkoutDownload = checkoutDownload;
+    this.standaloneExecutable = standaloneExecutable;
     this.layout = installLayout();
     this.ownership = undefined;
   }
@@ -583,15 +594,37 @@ class BackendManager {
       && (!this.ownership || this.ownership.version !== this.extensionVersion);
   }
 
+  /** Find a valid standalone command even when VS Code has an older PATH. */
+  async availableStandalone() {
+    try {
+      await smokeTestExecutable(this.standaloneExecutable);
+      return this.standaloneExecutable;
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  /** Persist an already validated standalone command as the selected backend. */
+  async useStandalone(executable) {
+    await this.onWillChange();
+    await this.setSelection({ source: 'external', externalExecutablePath: executable });
+    this.applyTerminalEnvironment();
+    this.vscode.window.showInformationMessage(`Using Cluster Watcher at ${executable}.`);
+    return true;
+  }
+
   /** Require consent before replacing an older selected managed backend. */
   async offerManagedUpdate() {
     const update = 'Update Backend';
     const manage = 'Manage Backend';
+    const standalone = await this.availableStandalone();
+    const useStandalone = 'Use Installed Command';
     const choice = await this.vscode.window.showInformationMessage(
       `Cluster Watcher ${this.extensionVersion} needs its matching backend before it can run.`,
-      update, manage,
+      update, ...(standalone ? [useStandalone] : []), manage,
     );
     if (choice === update) return this.install(false);
+    if (choice === useStandalone && standalone) return this.useStandalone(standalone);
     if (choice === manage) await this.manage();
     return !this.managedNeedsUpdate();
   }
@@ -626,6 +659,8 @@ class BackendManager {
         await this.setSelection({ source: 'external', externalExecutablePath: configuredExecutable });
         return true;
       } catch (_error) { /* Offer installation below. */ }
+      const standalone = await this.availableStandalone();
+      if (standalone) return this.useStandalone(standalone);
     }
     const development = Boolean(await sourceCheckoutRoot(this.context.extensionPath));
     if (development) {
@@ -729,8 +764,12 @@ class BackendManager {
     this.ownership = await readInstallManifest(this.layout).catch(() => undefined);
     const selectedManaged = this.selection()?.source === 'managed';
     const development = Boolean(await sourceCheckoutRoot(this.context.extensionPath));
+    const standalone = await this.availableStandalone();
     const items = [];
     if (this.ownership && !selectedManaged) items.push({ label: '$(check) Use Managed Backend', action: 'use-managed' });
+    if (standalone && this.executable() !== standalone) {
+      items.push({ label: '$(terminal) Use Installed Command', description: standalone, action: 'use-standalone' });
+    }
     items.push(
       { label: development ? '$(cloud-download) Download Latest Release (No PATH Change)' : '$(cloud-download) Install or Repair Managed Backend', action: 'install-only' },
       { label: development ? '$(terminal) Download Latest Release and Add to PATH' : '$(terminal) Install or Repair and Add to PATH', action: 'install-path' },
@@ -755,6 +794,7 @@ class BackendManager {
     else if (choice.action === 'build-only') await this.install(false, 'source');
     else if (choice.action === 'build-path') await this.install(true, 'source');
     else if (choice.action === 'choose') await this.chooseExisting();
+    else if (choice.action === 'use-standalone' && standalone) await this.useStandalone(standalone);
     else if (choice.action === 'use-managed') {
       await smokeTestExecutable(this.layout.executable);
       await this.onWillChange();
@@ -806,5 +846,6 @@ module.exports = {
   removeManagedPath,
   shellSingleQuote,
   smokeTestExecutable,
+  standaloneCommandPath,
   uninstallBackend,
 };

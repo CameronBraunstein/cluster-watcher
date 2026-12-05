@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {
+  BACKEND_STATE_KEY,
   addManagedPath,
   assertHostSupported,
   BackendManager,
@@ -21,6 +22,7 @@ const {
   releaseTarget,
   removeManagedPath,
   sourceCheckoutRoot,
+  standaloneCommandPath,
   uninstallBackend,
 } = require('../backend');
 
@@ -358,6 +360,55 @@ test('managed install locations are host-specific and outside extension storage'
   assert.match(installLayout({ platform: 'linux', homedir: '/home/alice', env: {} }).executable, /\.local\/share\/cluster-watcher\/vscode-backend/);
   assert.match(installLayout({ platform: 'darwin', homedir: '/Users/alice', env: {} }).executable, /Library\/Application Support\/Cluster Watcher/);
   assert.match(installLayout({ platform: 'win32', homedir: 'C:\\Users\\alice', env: { LOCALAPPDATA: 'C:\\Local' } }).executable, /cluster-watcher\.exe$/);
+});
+
+test('standalone source install path is resolved on the extension host', () => {
+  assert.equal(standaloneCommandPath({ platform: 'linux', homedir: '/home/alice', env: {} }),
+    '/home/alice/.local/bin/cluster-watcher');
+  assert.equal(standaloneCommandPath({ platform: 'linux', homedir: '/home/alice', env: { XDG_BIN_HOME: '/opt/alice/bin' } }),
+    '/opt/alice/bin/cluster-watcher');
+});
+
+test('first use discovers a standalone command outside the extension PATH', async () => {
+  const values = new Map();
+  const context = {
+    extensionPath: '/unused',
+    globalState: { get: (key) => values.get(key), update: async (key, value) => values.set(key, value) },
+    environmentVariableCollection: { delete() {}, prepend() {} },
+  };
+  let promptCount = 0;
+  const vscode = { window: { showInformationMessage: () => { promptCount += 1; } } };
+  const manager = new BackendManager(vscode, context, '0.2.4', { standaloneExecutable: process.execPath });
+  assert.equal(await manager.offerFirstUse('missing-cluster-watcher'), true);
+  assert.equal(manager.executable(), process.execPath);
+  assert.equal(manager.selection().source, 'external');
+  assert.equal(promptCount, 1);
+});
+
+test('stale managed backend offers the valid standalone command without replacing it silently', async () => {
+  const values = new Map([[BACKEND_STATE_KEY, { source: 'managed' }]]);
+  const context = {
+    extensionPath: '/unused',
+    globalState: { get: (key) => values.get(key), update: async (key, value) => values.set(key, value) },
+    environmentVariableCollection: { delete() {}, prepend() {} },
+  };
+  let choices;
+  let changeCount = 0;
+  const vscode = { window: {
+    showInformationMessage: async (_message, ...options) => {
+      if (options.length) { choices = options; return 'Use Installed Command'; }
+      return undefined;
+    },
+  } };
+  const manager = new BackendManager(vscode, context, '0.2.4', {
+    standaloneExecutable: process.execPath,
+    onWillChange: async () => { changeCount += 1; },
+  });
+  manager.ownership = { version: '0.2.3' };
+  assert.equal(await manager.offerManagedUpdate(), true);
+  assert.deepEqual(choices, ['Update Backend', 'Use Installed Command', 'Manage Backend']);
+  assert.equal(manager.executable(), process.execPath);
+  assert.equal(changeCount, 1);
 });
 
 test('external backend selection is persistent and can replace a prior choice', async () => {
