@@ -13,7 +13,7 @@ from typing import Sequence, cast
 from .commands import RemoteCommandService, SessionUnavailableError, UnknownMachineError
 from .compute import configure_gpu_profiles, gpu_profiles
 from .condor import STATUS_COMMAND as CONDOR_STATUS_COMMAND
-from .config import DEFAULT_CONFIG, load_config, load_wait_threshold_minutes
+from .config import DEFAULT_CONFIG, load_config, load_tunnels, load_wait_threshold_minutes
 from .credentials import (
     CredentialPromptCancelled,
     JsonLineCredentialPrompt,
@@ -148,6 +148,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Print the versioned CLI capability document as JSON and exit without reading configuration.",
     )
     subparsers.add_parser("list", help="list configured machines")
+    tunnels_parser = subparsers.add_parser("tunnels", help="list configured SSH service tunnels")
+    tunnels_parser.add_argument("--json", action="store_true", help="emit tunnel profiles for the VS Code extension")
     subparsers.add_parser(
         "setup", aliases=["set-up"],
         help="interactively create the configuration file",
@@ -265,7 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "capabilities":
         print(json.dumps({
             "schema_version": 1,
-            "capabilities": ["credential-stdin-json", "serve-skip-login", "direct-submit"],
+            "capabilities": ["credential-stdin-json", "serve-skip-login", "direct-submit", "tunnels-v1"],
         }))
         return 0
     if args.command == "config" and args.path:
@@ -286,6 +288,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 target = f"\tsubmission_host={machine.submission_host}" if machine.submission_host else ""
                 hosts = ",".join(machine.candidate_hosts) if machine.scheduler == "direct" else machine.host
                 print(f"{machine.name}\t{machine.username}@{hosts}\tport={machine.port}\tscheduler={machine.scheduler}{target}")
+            return 0
+        if args.command == "tunnels":
+            tunnels = load_tunnels(args.config)
+            if args.json:
+                print(json.dumps({"schema_version": 1, "tunnels": [asdict(tunnel) for tunnel in tunnels]}))
+            else:
+                for tunnel in tunnels:
+                    print(f"{tunnel.name}\t{tunnel.username}@{tunnel.host}:{tunnel.port}\tremote_port={tunnel.remote_port}")
             return 0
         if args.command == "submit":
             if args.timeout < 1:

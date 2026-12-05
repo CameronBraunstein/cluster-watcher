@@ -73,6 +73,27 @@ tmux -V
 
 On macOS with Homebrew, use `brew install tmux`. Then select **Cluster Watcher: Start Service & SSH Sessions** in VS Code. If you see **tmux is required**, follow the [extension troubleshooting steps](vscode/README.md#tmux-is-required). Running `cluster-watcher serve --jobs-api` directly in a terminal does not require `tmux`; keep that terminal open while using the service.
 
+### Connect to a service through SSH
+
+Add one or more tunnel profiles to the **local** `clusters.toml` to monitor a Cluster Watcher service on another machine. The remote machine needs `cluster-watcher` and `tmux` installed, plus its own `clusters.toml` for the clusters it monitors. A tunnel profile can be the only entry in the local file.
+
+```toml
+[[tunnel]]
+name = "lab"
+host = "login.lab.example.org"
+username = "alex"
+# port = 22                 # SSH port
+# remote_port = 8080        # Remote Cluster Watcher HTTP port
+# executable = "cluster-watcher"  # Command or absolute path on the remote host
+# config_path = "/home/alex/.config/cluster-watcher/clusters.toml"
+# identity_file = "~/.ssh/id_ed25519"  # Key on the machine running the extension
+```
+
+The VS Code Cluster Status footer shows a toggle for each tunnel below **Start Server**. Select one to use that remote service for **My Jobs**, **Cluster Status**, logs, scripts, and dashboard links. The other toggles are hidden until you turn the tunnel off. The extension first tries to attach to a service already listening on the remote loopback port. If none responds, it starts `cluster-watcher serve --jobs-api --no-browser --skip-login` in remote `tmux`, then opens a local SSH port forward. Turning the tunnel off closes only the forward; the remote service stays in `tmux`. The local service also remains running if it was already started.
+
+The extension's SSH connection is noninteractive. Set up an SSH key, agent, or reusable OpenSSH master for the tunnel host first, and verify `ssh alex@login.lab.example.org true` succeeds without a prompt **from the machine running the extension**. Configure remote cluster authentication on the remote host separately. Tunnel profiles never contain passwords or one-time codes. The forwarded HTTP endpoint binds only to local and remote loopback addresses. If the SSH connection drops, the sidebar returns to the local service and shows the connection error. Run `cluster-watcher tunnels --json` to check the parsed tunnel profiles.
+
+
 ## What you can see
 
 ### Your jobs

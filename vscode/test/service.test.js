@@ -216,7 +216,7 @@ test('extension runs beside the workspace so remote sessions remain reusable', (
   assert.match(extensionSource, /Other dashboards and clients using it will be disconnected/);
   assert.match(extensionSource, /await startOrRecoverServiceSession\(/);
   assert.match(extensionSource, /await this\.login\(undefined, false\)/);
-  assert.match(extensionSource, /this\.disposed = true;\s*this\.loginProcess\?\.stop\(\);\s*}/);
+  assert.match(extensionSource, /this\.disposed = true;\s*this\.loginProcess\?\.stop\(\);\s*this\.tunnelManager\?\.dispose\(\);\s*}/);
   assert.match(extensionSource, /await validatePersistentServiceSupport\(settings\);/);
   assert.match(extensionSource, /await validateBackgroundCredentialSupport\(settings\);/);
 });

@@ -329,6 +329,16 @@ Below a thin gray divider, the service toggle and dashboard URL appear before
 **configure clusters...**. That link opens the
 selected `clusters.toml` without moving the Cluster Status scroll position (or
 offers setup if the file does not exist).
+To monitor a Cluster Watcher service on another host, add a `[[tunnel]]` entry
+to the extension host's `clusters.toml`. Each entry supplies `name`, `host`,
+and `username`; optional fields are `port`, `remote_port`, `executable`,
+`config_path`, and `identity_file`. Cluster Status then shows one toggle per
+tunnel below Start Server. Only one tunnel can be active. It attaches to a
+remote service if present, or starts one in remote `tmux`, and routes jobs,
+status, logs, and dashboard links through a local SSH forward. SSH key or agent
+authentication must work without a prompt from the extension host. Turning a
+tunnel off leaves its remote service running. See the [full tunnel setup](../README.md#connect-to-a-service-through-ssh).
+
 The extension starts the service in a detached `tmux` session on its host, so
 closing or reloading VS Code does not stop it. `tmux` must be installed there;
 see [tmux is required](#tmux-is-required) if startup reports it missing.

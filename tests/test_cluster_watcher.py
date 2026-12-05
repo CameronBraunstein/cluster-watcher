@@ -14,7 +14,7 @@ from threading import Barrier
 import tomllib
 from unittest.mock import patch
 
-from clusterwatcher.config import load_config, load_wait_threshold_minutes
+from clusterwatcher.config import load_config, load_tunnels, load_wait_threshold_minutes
 from clusterwatcher.cli import main
 from clusterwatcher.dashboard import PAGE, StatusStore, serve as serve_dashboard
 from clusterwatcher.models import ClusterStatus, Machine
@@ -76,9 +76,42 @@ class ClusterWatcherTests(TimedTestCase):
         self.assertEqual(result, 0)
         self.assertEqual(json.loads(output.getvalue()), {
             "schema_version": 1,
-            "capabilities": ["credential-stdin-json", "serve-skip-login", "direct-submit"],
+            "capabilities": ["credential-stdin-json", "serve-skip-login", "direct-submit", "tunnels-v1"],
         })
         load_config.assert_not_called()
+
+    def test_tunnel_profiles_are_available_without_local_clusters(self):
+        """Allow a gateway-only configuration and expose safe remote startup details."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clusters.toml"
+            path.write_text('''[[tunnel]]
+name = "lab"
+host = "login.example.org"
+username = "alice"
+port = 2222
+remote_port = 9090
+executable = "/opt/bin/cluster-watcher"
+config_path = "/home/alice/clusters.toml"
+''')
+            self.assertEqual(load_config(path), [])
+            self.assertEqual(load_tunnels(path)[0].remote_port, 9090)
+            output = StringIO()
+            with redirect_stdout(output):
+                result = main(["--config", str(path), "tunnels", "--json"])
+            self.assertEqual(result, 0)
+            self.assertEqual(json.loads(output.getvalue())["tunnels"][0]["name"], "lab")
+
+    def test_tunnel_profile_rejects_bad_ports_and_duplicate_names(self):
+        """Reject unsafe SSH forwarding settings before the extension can use them."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clusters.toml"
+            path.write_text('[[tunnel]]\nname="lab"\nhost="login"\nusername="alice"\nremote_port=0\n')
+            with self.assertRaisesRegex(ValueError, "ports"):
+                load_config(path)
+            path.write_text('[[tunnel]]\nname="lab"\nhost="login"\nusername="alice"\n'
+                            '[[tunnel]]\nname="lab"\nhost="other"\nusername="alice"\n')
+            with self.assertRaisesRegex(ValueError, "duplicate tunnel"):
+                load_config(path)
 
     def test_package_exposes_terminal_and_module_entry_points(self):
         """Keep the installed command mapped to the same development CLI."""

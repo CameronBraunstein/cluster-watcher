@@ -76,12 +76,33 @@ class RefreshCoordinator {
     this.timer = undefined;
     this.disposed = false;
     this.serviceGeneration = 0;
+    this.endpointGeneration = 0;
     this.lastJobsPayload = undefined;
   }
 
   /** Replace stale offline indicators as soon as a service becomes reachable. */
   serviceReachable() {
     this.serviceGeneration += 1;
+    this.jobsProvider.loading();
+    this.statusProvider.loading();
+    this.monitor.loading();
+  }
+
+  /** Drop endpoint-specific cache and ignore requests begun for the previous service. */
+  switchEndpoint() {
+    this.serviceGeneration += 1;
+    this.endpointGeneration += 1;
+    this.etags = {};
+    this.lastJobsPayload = undefined;
+    this.statusCollecting = false;
+    this.jobsInFlight = undefined;
+    this.statusInFlight = undefined;
+    this.serverInFlight = undefined;
+    this.clearFirstCollectionRetry('jobs');
+    this.clearFirstCollectionRetry('status');
+    this.jobsProvider.resetEndpoint?.();
+    this.statusProvider.resetEndpoint?.();
+    this.monitor.resetEndpoint?.();
     this.jobsProvider.loading();
     this.statusProvider.loading();
     this.monitor.loading();
@@ -149,9 +170,12 @@ class RefreshCoordinator {
   /** Poll and render the jobs endpoint without touching Cluster Status. */
   async runJobs() {
     const generation = this.serviceGeneration;
+    const endpointGeneration = this.endpointGeneration;
     try {
       const result = await this.client.poll('/api/v1/jobs', this.etags.jobs);
       const checkedAt = Date.now();
+      if (endpointGeneration !== this.endpointGeneration) return { outcome: 'superseded', checkedAt };
+      if (generation !== this.serviceGeneration) return { outcome: 'loading', checkedAt };
       this.onServiceAvailable();
       if (result.notModified) {
         this.monitor.checked(checkedAt);
@@ -169,6 +193,7 @@ class RefreshCoordinator {
       this.jobsProvider.update(payload, checkedAt);
       return { outcome: 'updated', checkedAt };
     } catch (error) {
+      if (endpointGeneration !== this.endpointGeneration) return { outcome: 'superseded', checkedAt: Date.now() };
       this.etags.jobs = undefined;
       const collecting = initialCollectionPending(error);
       if (collecting || generation !== this.serviceGeneration) {
@@ -195,9 +220,12 @@ class RefreshCoordinator {
   /** Poll and render the snapshot endpoint without touching My Jobs. */
   async runStatus() {
     const generation = this.serviceGeneration;
+    const endpointGeneration = this.endpointGeneration;
     try {
       const result = await this.client.poll('/api/v1/snapshot?detail=summary', this.etags.status);
       const checkedAt = Date.now();
+      if (endpointGeneration !== this.endpointGeneration) return { outcome: 'superseded', checkedAt };
+      if (generation !== this.serviceGeneration) return { outcome: 'loading', checkedAt };
       this.onServiceAvailable();
       if (result.notModified) {
         this.statusProvider.checked(checkedAt);
@@ -210,6 +238,7 @@ class RefreshCoordinator {
       if (this.statusCollecting) this.retryFirstCollection('status');
       return { outcome: 'updated', checkedAt };
     } catch (error) {
+      if (endpointGeneration !== this.endpointGeneration) return { outcome: 'superseded', checkedAt: Date.now() };
       this.etags.status = undefined;
       this.statusCollecting = false;
       const collecting = initialCollectionPending(error);

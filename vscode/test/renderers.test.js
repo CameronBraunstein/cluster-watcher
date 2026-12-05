@@ -675,6 +675,21 @@ test('Cluster Status puts the service toggle and dashboard URL below the divider
   assert.match(starting, /<strong>Starting<\/strong>/);
 });
 
+test('tunnel selection hides every other service toggle and restores choices when off', () => {
+  const tunnels = [{ name: 'lab' }, { name: 'office' }];
+  const off = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'offline', tunnels } });
+  assert.equal((off.match(/class="service-toggle /g) || []).length, 3);
+  assert.match(off, /Connect tunnel lab/);
+  assert.match(off, /Connect tunnel office/);
+  const on = renderStatus({ clusters: [] }, {}, {}, { service: {
+    state: 'attached', tunnels, activeTunnel: 'lab', url: 'http://127.0.0.1:49100/',
+  } });
+  assert.equal((on.match(/class="service-toggle /g) || []).length, 1);
+  assert.match(on, /Disconnect tunnel lab/);
+  assert.doesNotMatch(on, /Connect tunnel office|clusterWatcher\.stopService/);
+  assert.match(on, /http:\/\/127\.0\.0\.1:49100\//);
+});
+
 test('Cluster Status replaces logged-out session details with scoped login actions', () => {
   const html = renderStatus({ clusters: [
     { name: 'open', host: 'old.example', reachable: true, user_jobs: { running: 2, pending: 1 }, partitions: [] },

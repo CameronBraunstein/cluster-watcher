@@ -11,6 +11,7 @@ const { jobTransitions, notificationMessage, shouldNotify, statusSummary } = req
 const { scriptRequestPath, scriptSourceMessage, virtualScriptPath } = require('./scripts');
 const { RefreshCoordinator, RefreshFeedback, refreshResultMessage } = require('./refresh');
 const { hasServiceSession, serviceSessionName, startOrRecoverServiceSession } = require('./tmux');
+const { TunnelManager } = require('./tunnels');
 const { isFailureGroup, jobRef, localTime, setDateFormat, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus, renderWelcome, stateGroup } = require('./renderers');
 const {
   ExecutableValidationError, backgroundLoginArguments, cliArguments,
@@ -32,6 +33,7 @@ const WEBVIEW_COMMANDS = new Set([
   'clusterWatcher.showJobsGroup',
   'clusterWatcher.showPartition',
   'clusterWatcher.showCluster',
+  'clusterWatcher.toggleTunnel',
 ]);
 
 /** Return the current extension configuration. */
@@ -51,15 +53,20 @@ function configuration() {
   };
 }
 
-/** Start a persistent tmux service and attach to any reachable local service. */
+/** Manage local service lifecycle and one optional remote SSH tunnel. */
 class ServiceController {
-  constructor(client, refresh, manager, provider, onReachable = () => {}, onAvailabilityChange = () => {}) {
+  constructor(client, refresh, manager, provider, onReachable = () => {}, onAvailabilityChange = () => {}, tunnels, onEndpointChange = () => {}) {
     this.client = client;
     this.refresh = refresh;
     this.manager = manager;
     this.provider = provider;
     this.onReachable = onReachable;
     this.onAvailabilityChange = onAvailabilityChange;
+    this.tunnelManager = tunnels;
+    this.onEndpointChange = onEndpointChange;
+    this.tunnels = [];
+    this.connectingTunnel = undefined;
+    this.endpointGeneration = 0;
     this.starting = false;
     this.startedSessionName = undefined;
     this.disposed = false;
@@ -76,7 +83,10 @@ class ServiceController {
   /** Publish lifecycle changes immediately to Cluster Status. */
   publish(changes = {}) {
     const wasReachable = ['running', 'attached'].includes(this.lifecycle.state);
-    this.lifecycle = { ...this.lifecycle, ...changes, url: configuration().backendUrl };
+    this.lifecycle = { ...this.lifecycle, ...changes,
+      url: this.tunnelManager?.active?.url || configuration().backendUrl,
+      tunnels: this.tunnels, activeTunnel: this.tunnelManager?.active?.name,
+      connectingTunnel: this.connectingTunnel };
     // Stopping still has a reachable service until the shutdown finishes.
     this.onAvailabilityChange(['running', 'attached', 'stopping'].includes(this.lifecycle.state));
     if (!wasReachable && ['running', 'attached'].includes(this.lifecycle.state)) this.onReachable();
@@ -123,6 +133,7 @@ class ServiceController {
   }
 
   async start() {
+    if (this.tunnelManager?.active || this.connectingTunnel) throw new Error('Turn off the active tunnel before starting the local service.');
     if (await this.client.isClusterWatcherService()) {
       // A service started by hand may lack the jobs API that My Jobs needs.
       const missingJobsApi = await this.client.get('/api/v1/jobs').then(() => false, jobsApiDisabled);
@@ -209,6 +220,7 @@ class ServiceController {
   }
 
   async stop() {
+    if (this.tunnelManager?.active) { this.disconnectTunnel(); return; }
     if (!['running', 'attached'].includes(this.lifecycle.state)) {
       vscode.window.showInformationMessage('The Cluster Watcher service is not running.');
       return;
@@ -236,6 +248,7 @@ class ServiceController {
 
   /** Stop only a tmux service started by this extension host before replacing its executable. */
   async stopForBackendChange() {
+    if (this.tunnelManager?.active) return;
     if (!this.startedSessionName || !['running', 'attached'].includes(this.lifecycle.state)) return;
     await this.client.post('/api/v1/shutdown', {}, 5000);
     this.startedSessionName = undefined;
@@ -244,6 +257,10 @@ class ServiceController {
 
   /** Re-open one or all closed sessions through the same background secret protocol. */
   async login(machine, includeCredentialGroup = false) {
+    if (this.tunnelManager?.active) {
+      vscode.window.showInformationMessage('SSH sessions for a tunneled service are managed on the remote host. Connect there to log in to its clusters.');
+      return;
+    }
     if (this.loginProcess) {
       vscode.window.showInformationMessage('A Cluster Watcher login is already in progress.');
       return;
@@ -287,11 +304,13 @@ class ServiceController {
 
   /** Inspect service reachability and SSH masters without opening new sessions. */
   async refreshStatus() {
+    const generation = this.endpointGeneration;
     const checkedAt = Date.now();
     const [serviceResult, inventoryResult] = await Promise.allSettled([
       this.client.serviceInfo(),
       this.client.sessionInfo(),
     ]);
+    if (generation !== this.endpointGeneration) return { outcome: 'superseded', checkedAt };
     const health = serviceHealth(serviceResult, inventoryResult, this.lifecycle.state, this.healthTimeouts);
     this.healthTimeouts = health.timeouts;
     if (health.holdPrevious) {
@@ -323,6 +342,75 @@ class ServiceController {
   dispose() {
     this.disposed = true;
     this.loginProcess?.stop();
+    this.tunnelManager?.dispose();
+  }
+
+  /** Read tunnel choices from the selected local configuration. */
+  async loadTunnels() {
+    const result = await runCli(configuration(), ['tunnels', '--json']);
+    if (result.code !== 0) {
+      if (/configuration file not found/i.test(result.stderr)) {
+        this.tunnels = [];
+        this.publish();
+        return;
+      }
+      if (/invalid choice.*tunnels|unrecognized arguments.*tunnels/i.test(result.stderr)) {
+        throw new Error('The installed Cluster Watcher backend does not support tunnels. Update it to match this extension.');
+      }
+      throw new Error(result.stderr.trim() || 'Could not load tunnel profiles');
+    }
+    const data = JSON.parse(result.stdout);
+    if (data.schema_version !== 1 || !Array.isArray(data.tunnels)) throw new Error('The backend returned unsupported tunnel profiles');
+    this.tunnels = data.tunnels;
+    if (this.tunnelManager?.active && !this.tunnels.some((entry) => entry.name === this.tunnelManager.active.name)) {
+      this.disconnectTunnel();
+    }
+    this.publish();
+  }
+
+  /** Connect to one remote service, or return to the local endpoint. */
+  async toggleTunnel(name) {
+    if (this.tunnelManager?.active?.name === name) { this.disconnectTunnel(); return; }
+    if (this.tunnelManager?.active || this.connectingTunnel) throw new Error('Turn off the current tunnel before opening another.');
+    const profile = this.tunnels.find((entry) => entry.name === name);
+    if (!profile) throw new Error(`Unknown tunnel ${name}`);
+    this.connectingTunnel = name;
+    this.publish({ state: 'starting', activity: `Connecting to tunnel ${name}…`, error: undefined });
+    try {
+      await this.tunnelManager.connect(profile);
+      this.endpointGeneration += 1;
+      this.onEndpointChange();
+      this.connectingTunnel = undefined;
+      this.publish({ state: 'attached', activity: undefined, error: undefined,
+        pid: undefined, startedAt: undefined });
+      await this.refresh();
+    } catch (error) {
+      this.connectingTunnel = undefined;
+      this.publish({ state: 'offline', activity: undefined, error: error.message });
+      void this.refresh().catch(reportError);
+      throw error;
+    }
+  }
+
+  /** Close only the local SSH forward, leaving the remote tmux server running. */
+  disconnectTunnel(error) {
+    if (!this.tunnelManager?.active) return;
+    this.tunnelManager.disconnect();
+    this.endpointGeneration += 1;
+    this.onEndpointChange();
+    this.publish({ state: 'offline', activity: undefined, error: error?.message,
+      pid: undefined, startedAt: undefined });
+    void this.refresh().catch(reportError);
+  }
+
+  /** Restore the local endpoint after an SSH process ends unexpectedly. */
+  tunnelLost(error) {
+    this.endpointGeneration += 1;
+    this.onEndpointChange();
+    this.publish({ state: 'offline', activity: undefined, error: error.message,
+      pid: undefined, startedAt: undefined });
+    vscode.window.showWarningMessage(error.message);
+    void this.refresh().catch(reportError);
   }
 }
 
@@ -500,6 +588,7 @@ class SidebarProvider {
     const renderKey = (value) => JSON.stringify([
       value.service?.state, value.service?.url, value.service?.pid, value.service?.startedAt,
       value.service?.activity, value.service?.error, value.service?.recentLines,
+      value.service?.tunnels, value.service?.activeTunnel, value.service?.connectingTunnel,
       value.sessions?.machines, value.sessionsError,
     ]);
     if (renderKey(next) === renderKey(this.server)) return;
@@ -510,6 +599,18 @@ class SidebarProvider {
     } else if (this.errorState?.kind === 'offline') {
       this.view.webview.html = renderWelcome(this.title(), this.errorState.detail, this.freshness(), this.server);
     } else this.render();
+  }
+
+  /** Clear data associated with the previous service before loading another. */
+  resetEndpoint() {
+    this.payload = undefined;
+    this.hasSuccessfulData = false;
+    this.showingData = false;
+    this.updatedAt = undefined;
+    this.checkedAt = undefined;
+    this.errorState = undefined;
+    this.loadingState = false;
+    this.disclosures = {};
   }
 
   /** Show first-load progress while the service is reachable but has no data. */
@@ -727,6 +828,13 @@ class JobMonitor {
     this.viewState = 'initial';
   }
 
+  /** Prevent transitions on one service from being compared with another. */
+  resetEndpoint() {
+    this.states = null;
+    this.jobs = [];
+    this.viewState = 'initial';
+  }
+
   /** Process one jobs payload; ``cancelling`` suppresses jobs the user ended. */
   update(payload, cancelling, refreshedAt) {
     this.viewState = 'data';
@@ -917,7 +1025,8 @@ function activate(context) {
     void vscode.commands.executeCommand('setContext', 'clusterWatcher.serviceAvailable', available);
   };
   setServiceAvailable(false);
-  const client = new BackendClient(() => configuration().backendUrl);
+  let tunnelManager;
+  const client = new BackendClient(() => tunnelManager?.active?.url || configuration().backendUrl);
   const jobsProvider = new JobsSidebarProvider(context.globalState);
   const statusProvider = new SidebarProvider('status');
   const offlineJobsProvider = new OfflineSidebarProvider('jobs');
@@ -954,9 +1063,11 @@ function activate(context) {
   backendManager = new BackendManager(vscode, context, extensionManifest.version, {
     onWillChange: () => controller?.stopForBackendChange(),
   });
+  tunnelManager = new TunnelManager(globalThis.fetch, (error) => controller?.tunnelLost(error));
   controller = new ServiceController(
     client, () => coordinator.refresh(), backendManager, statusStatePublisher,
-    () => coordinator.serviceReachable(), setServiceAvailable,
+    () => coordinator.serviceReachable(), setServiceAvailable, tunnelManager,
+    () => { coordinator.switchEndpoint(); setServiceAvailable(false); },
   );
   const logProvider = new JobLogDocumentProvider(client);
   const scriptProvider = new JobScriptDocumentProvider(client);
@@ -972,6 +1083,7 @@ function activate(context) {
       try { await controller.start(); } catch (error) { await reportStartError(error); }
     }),
     vscode.commands.registerCommand('clusterWatcher.stopService', () => controller.stop().catch(reportError)),
+    vscode.commands.registerCommand('clusterWatcher.toggleTunnel', (name) => controller.toggleTunnel(String(name)).catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.refresh', () => coordinator.refresh()),
     vscode.commands.registerCommand('clusterWatcher.showJobsGroup', (group, cluster) => jobsProvider.revealGroup(group, cluster).catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.showPartition', (cluster, partition) => statusProvider.revealPartition(cluster, partition).catch(reportError)),
@@ -980,7 +1092,7 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.refreshJobsBusy', refreshJobsWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatus', refreshStatusWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatusBusy', refreshStatusWithFeedback),
-    vscode.commands.registerCommand('clusterWatcher.openDashboard', () => vscode.env.openExternal(vscode.Uri.parse(configuration().backendUrl))),
+    vscode.commands.registerCommand('clusterWatcher.openDashboard', () => vscode.env.openExternal(vscode.Uri.parse(tunnelManager.active?.url || configuration().backendUrl))),
     vscode.commands.registerCommand('clusterWatcher.archiveJob', async (key) => {
       if (!await jobsProvider.archive(String(key))) vscode.window.showWarningMessage('That job is no longer available to archive.');
     }),
@@ -997,11 +1109,12 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.manageBackend', async () => {
       try {
         await backendManager.manage();
+        await controller.loadTunnels();
       } catch (error) { reportError(error); }
     }),
     vscode.commands.registerCommand('clusterWatcher.openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', CONFIGURATION_SECTION)),
     vscode.workspace.onDidSaveTextDocument((document) => {
-      void validateSavedConfig(document);
+      void validateSavedConfig(document).then(() => controller.loadTunnels()).catch(reportError);
     }),
     vscode.commands.registerCommand('clusterWatcher.cancelJob', async (cluster, jobId, name) => {
       try { await cancelJob(client, jobsProvider, coordinator, String(cluster), String(jobId), String(name || '')); }
@@ -1029,6 +1142,10 @@ function activate(context) {
       }
       if (event.affectsConfiguration(CONFIGURATION_SECTION)) {
         coordinator.schedule();
+        if (event.affectsConfiguration(`${CONFIGURATION_SECTION}.configPath`)
+            || event.affectsConfiguration(`${CONFIGURATION_SECTION}.executable`)) {
+          void controller.loadTunnels().catch(reportError);
+        }
         void coordinator.refresh();
       }
     }),
@@ -1040,6 +1157,10 @@ function activate(context) {
   coordinator.schedule();
   void coordinator.refresh();
   const initialization = backendManager.initialize();
+  void initialization.then(() => controller.loadTunnels()).catch((error) => {
+    if (error instanceof ExecutableValidationError) return;
+    controller.publish({ error: `Could not read tunnels: ${error.message}` });
+  });
   if (configuration().autoStart) {
     void initialization.then(() => controller.start()).catch(reportStartError);
   } else {
@@ -1047,7 +1168,7 @@ function activate(context) {
       await controller.refreshStatus();
       if (await client.isClusterWatcherService()) return;
       const configured = vscode.workspace.getConfiguration(CONFIGURATION_SECTION).get('executable', 'cluster-watcher');
-      await backendManager.offerFirstUse(configured);
+      if (await backendManager.offerFirstUse(configured)) await controller.loadTunnels();
     }).catch(reportError);
   }
 }

@@ -702,7 +702,15 @@ function serviceSummary(service = {}) {
     : '';
   const summaryLabel = serviceOn ? (labels[state] || '') : 'Start Server';
   const summaryText = `${summaryLabel ? `<strong>${escapeHtml(summaryLabel)}</strong>` : ''}${linkedUrl}`;
-  return `<div class="service-summary">${toggle}${summaryText}</div>`;
+  const tunnels = Array.isArray(service.tunnels) ? service.tunnels : [];
+  const selected = service.activeTunnel || service.connectingTunnel;
+  const tunnelRows = tunnels.filter((profile) => !selected || profile.name === selected).map((profile) => {
+    const active = profile.name === selected;
+    const label = active ? `Disconnect tunnel ${profile.name}` : `Connect tunnel ${profile.name}`;
+    const button = `<button class="service-toggle ${active ? 'on' : 'off'}" ${commandButtonAttributes('clusterWatcher.toggleTunnel', [profile.name])} aria-pressed="${active}" aria-label="${escapeHtml(label)}" data-fast-tooltip="${escapeHtml(label)}"${service.connectingTunnel ? ' disabled' : ''}></button>`;
+    return `<div class="service-summary tunnel-summary">${button}<strong>${escapeHtml(profile.name)}</strong>${active && service.activeTunnel ? linkedUrl : ''}</div>`;
+  }).join('');
+  return `${selected ? '' : `<div class="service-summary">${toggle}${summaryText}</div>`}${tunnelRows}`;
 }
 
 /** Remove SSH user prefixes from Cluster Status diagnostics. */

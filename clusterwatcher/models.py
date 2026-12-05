@@ -16,6 +16,20 @@ class DirectHostHardware:
 
 
 @dataclass(frozen=True)
+class TunnelProfile:
+    """One SSH gateway to a loopback Cluster Watcher service on another host."""
+
+    name: str
+    host: str
+    username: str
+    port: int = 22
+    remote_port: int = 8080
+    executable: str = "cluster-watcher"
+    config_path: str | None = None
+    identity_file: str | None = None
+
+
+@dataclass(frozen=True)
 class Machine:
     """Connection settings for one scheduler or direct SSH cluster.
 

@@ -77,6 +77,25 @@ test('early cluster overview counts active job groups in configuration order', (
     { running: 0, pending: 0, depending: 0, held: 0, failed_dependency: 0 });
 });
 
+test('switching services discards in-flight responses and endpoint ETags', async () => {
+  let release;
+  const first = new Promise((resolve) => { release = resolve; });
+  const calls = [];
+  const { coordinator, jobsProvider, monitor } = harness(async (path, etag) => {
+    calls.push({ path, etag });
+    return calls.length === 1 ? first : { payload: { jobs: [] }, etag: 'remote-tag' };
+  });
+  const stale = coordinator.refreshJobs();
+  coordinator.switchEndpoint();
+  const fresh = await coordinator.refreshJobs();
+  release({ payload: { jobs: [{ job_id: 'old', state: 'RUNNING' }] }, etag: 'local-tag' });
+  assert.equal((await stale).outcome, 'superseded');
+  assert.equal(fresh.outcome, 'updated');
+  assert.deepEqual(calls.map((entry) => entry.etag), [undefined, undefined]);
+  assert.equal(jobsProvider.updates.length, 1);
+  assert.deepEqual(monitor.updates[0].payload.jobs, []);
+});
+
 test('a failed cluster retains only its own prior jobs until it recovers', () => {
   const previous = { generated_at: '2026-11-13T10:00:00Z',
     clusters: [{ name: 'down' }, { name: 'up' }],
