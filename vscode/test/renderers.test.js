@@ -330,6 +330,19 @@ test('small cluster job segments remain visible and job cards fit responsive col
   assert.match(jobs, /clusterCards\.forEach\(\(card\) => card\.classList\.add\('flash'\)\)/);
 });
 
+test('all cluster job colors share full-track geometry without native button painting', () => {
+  const html = renderStatus({ clusters: [{ name: 'inf', reachable: true, partitions: [],
+    user_jobs: { running: 1, pending: 1, depending: 1, held: 1, failed_dependency: 1 } }] });
+  for (const state of ['running', 'pending', 'depending', 'held', 'failed-dependency']) {
+    assert.match(html, new RegExp(`<button class="cluster-job-${state}"`));
+  }
+  const geometry = /\.cluster-job-track>button\{([^}]+)\}/.exec(html)[1];
+  assert.match(geometry, /appearance:none/);
+  assert.match(geometry, /align-self:stretch/);
+  assert.match(geometry, /height:auto/);
+  assert.match(geometry, /border-radius:0/);
+});
+
 test('Condor pool cards show negotiator share and omit Slurm-only script actions', () => {
   const partition = {
     name: 'pool', available: true, rank: 1,
