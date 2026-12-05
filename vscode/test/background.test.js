@@ -94,3 +94,25 @@ test('background process sends a UI secret only through child stdin', async () =
   child.emit('close', 0, null);
   assert.equal((await process.completion).code, 0);
 });
+
+test('stopping a login drops queued prompts and a late credential response', async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = { writable: true, write: () => assert.fail('stopped login must not receive secrets') };
+  child.kill = () => { child.killed = true; };
+  let answer;
+  let prompts = 0;
+  const login = new BackgroundCliProcess('cluster-watcher', ['login'], {
+    onCredential: () => { prompts += 1; return new Promise((resolve) => { answer = resolve; }); },
+  }, () => child).start();
+  for (const id of [1, 2]) child.stderr.write(`${CREDENTIAL_PROMPT_PREFIX}${JSON.stringify({ version: 1, request_id: id, kind: 'password', prompt: 'Password' })}\n`);
+  await new Promise((resolve) => setImmediate(resolve));
+  login.stop();
+  answer('late-secret');
+  await login.promptQueue;
+  assert.equal(prompts, 1);
+  assert.equal(child.killed, true);
+  child.emit('close', null, 'SIGTERM');
+  await login.completion;
+});

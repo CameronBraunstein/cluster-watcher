@@ -656,7 +656,7 @@ test('Cluster Status puts the service toggle and dashboard URL below the divider
   } });
 
   assert.match(html, /class="service-toggle on"[^>]*data-command="clusterWatcher\.stopService"[^>]*aria-label="Stop service"/);
-  assert.match(html, /<div class="service-summary"><button class="service-toggle on"[^>]*><\/button><button class="service-url"[^>]*data-command="clusterWatcher\.openDashboard"[^>]*>http:\/\/127\.0\.0\.1:8080\/<\/button><\/div>/);
+  assert.match(html, /<span class="service-heading"><button class="service-toggle on"[^>]*><\/button><strong>Local Server<\/strong><\/span><button class="service-url"[^>]*data-command="clusterWatcher\.openDashboard"[^>]*>http:\/\/127\.0\.0\.1:8080\/<\/button>/);
   assert.match(html, /data-fast-tooltip="Process: 1234&#10;Started: [^"]+"/);
   assert.ok(html.indexOf('class="cluster-group"') < html.indexOf('class="cluster-config-separator"'));
   assert.ok(html.indexOf('class="cluster-config-separator"') < html.indexOf('class="service-summary"'));
@@ -665,14 +665,15 @@ test('Cluster Status puts the service toggle and dashboard URL below the divider
 
   const stopped = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'offline' } });
   assert.match(stopped, /class="service-toggle off"[^>]*data-command="clusterWatcher\.startService"[^>]*data-fast-tooltip="Start service"/);
-  assert.match(stopped, /<div class="service-summary"><button class="service-toggle off"[^>]*><\/button><strong>Start Server<\/strong><\/div>/);
+  assert.match(stopped, /<span class="service-heading"><button class="service-toggle off"[^>]*><\/button><strong>Local Server<\/strong><\/span>/);
   assert.match(stopped, /\.service-summary\{[^}]*white-space:nowrap/);
-  assert.match(stopped, /\.service-url\{[^}]*max-width:calc\(100% - 26px\)/);
+  assert.match(stopped, /\.service-summary\{[^}]*flex-wrap:wrap/);
+  assert.match(stopped, /\.service-url\{[^}]*max-width:100%/);
   assert.match(stopped, /\.service-toggle\{[^}]*width:22px;height:12px;margin:0/);
 
   const starting = renderStatus({ clusters: [] }, {}, {}, { service: { state: 'starting' } });
   assert.match(starting, /class="service-toggle on"[^>]*data-command="clusterWatcher\.stopService"[^>]* disabled/);
-  assert.match(starting, /<strong>Starting<\/strong>/);
+  assert.match(starting, /<strong>Local Server<\/strong>/);
 });
 
 test('tunnel selection hides every other service toggle and restores choices when off', () => {

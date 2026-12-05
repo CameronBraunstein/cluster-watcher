@@ -60,6 +60,7 @@ class BackgroundCliProcess {
     this.recentLines = [];
     this.promptQueue = Promise.resolve();
     this.settled = false;
+    this.stopped = false;
     this.completion = new Promise((resolve) => { this.resolveCompletion = resolve; });
   }
 
@@ -108,10 +109,11 @@ class BackgroundCliProcess {
   }
 
   async answerPrompt(request) {
+    if (this.stopped || this.settled) return;
     let value;
     try { value = await this.callbacks.onCredential?.(request); }
     catch (_error) { value = undefined; }
-    if (!this.child?.stdin?.writable) return;
+    if (this.stopped || this.settled || !this.child?.stdin?.writable) return;
     const response = value === undefined
       ? { request_id: request.request_id, cancel: true }
       : { request_id: request.request_id, value: String(value) };
@@ -121,6 +123,7 @@ class BackgroundCliProcess {
 
   /** Ask the child to stop; ownership never extends to an attached service. */
   stop() {
+    this.stopped = true;
     if (this.child && this.child.exitCode == null && !this.child.killed) this.child.kill('SIGTERM');
   }
 

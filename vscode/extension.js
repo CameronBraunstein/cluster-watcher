@@ -71,6 +71,8 @@ class ServiceController {
     this.startedSessionName = undefined;
     this.disposed = false;
     this.loginProcess = undefined;
+    this.loginGeneration = 0;
+    this.credentialCancellation = undefined;
     this.lifecycle = {
       state: 'offline', owned: false, url: configuration().backendUrl,
       pid: undefined, startedAt: undefined, activity: undefined, error: undefined, recentLines: [],
@@ -94,7 +96,8 @@ class ServiceController {
   }
 
   /** Confirm a new SSH host or request a secret through the private login pipe. */
-  async requestCredential(request) {
+  async requestCredential(request, generation = this.loginGeneration, token) {
+    if (this.disposed || generation !== this.loginGeneration || token?.isCancellationRequested) return undefined;
     if (request.kind === 'host_key') {
       this.publish({ activity: 'Waiting for SSH host verification…' });
       const choice = await vscode.window.showWarningMessage(
@@ -106,6 +109,7 @@ class ServiceController {
         },
         'Trust Host',
       );
+      if (this.disposed || generation !== this.loginGeneration) return undefined;
       const accepted = choice === 'Trust Host';
       this.publish({ activity: accepted ? 'Continuing authentication…' : 'SSH host trust cancelled' });
       return accepted ? 'yes' : 'no';
@@ -120,7 +124,8 @@ class ServiceController {
       placeHolder: request.kind === 'otp' ? 'Enter the current one-time code'
         : request.kind === 'passphrase' ? 'Enter the SSH key passphrase' : 'Enter the SSH password',
       validateInput: (candidate) => candidate ? undefined : 'A value is required',
-    });
+    }, token);
+    if (this.disposed || generation !== this.loginGeneration) return undefined;
     this.publish({
       activity: value === undefined ? 'Authentication cancelled' : 'Continuing authentication…',
     });
@@ -133,6 +138,7 @@ class ServiceController {
   }
 
   async start() {
+    const generation = this.loginGeneration;
     if (this.tunnelManager?.active || this.connectingTunnel) throw new Error('Turn off the active tunnel before starting the local service.');
     if (await this.client.isClusterWatcherService()) {
       // A service started by hand may lack the jobs API that My Jobs needs.
@@ -190,13 +196,14 @@ class ServiceController {
         return;
       }
       this.startedSessionName = sessionName;
-      await this.waitUntilReady(sessionName);
-      if (this.disposed) return;
+      await this.waitUntilReady(sessionName, generation);
+      if (this.disposed || generation !== this.loginGeneration) return;
       // The CLI skips already-open masters, so login can begin before the
       // potentially slow first server/session inventory has finished.
       await this.login(undefined, false);
     } catch (error) {
-      if (!this.disposed) this.publish({ state: 'error', activity: undefined, error: error.message });
+      if (this.disposed || generation !== this.loginGeneration) return;
+      this.publish({ state: 'error', activity: undefined, error: error.message });
       throw error;
     } finally {
       this.starting = false;
@@ -204,10 +211,12 @@ class ServiceController {
   }
 
   /** Wait for the tmux service to bind, or report an early exit. */
-  async waitUntilReady(sessionName) {
+  async waitUntilReady(sessionName, generation = this.loginGeneration) {
     const deadline = Date.now() + 30000;
-    while (Date.now() < deadline && !this.disposed) {
-      if (await this.client.isClusterWatcherService()) {
+    while (Date.now() < deadline && !this.disposed && generation === this.loginGeneration) {
+      const ready = await this.client.isClusterWatcherService();
+      if (this.disposed || generation !== this.loginGeneration) return;
+      if (ready) {
         this.publish({ state: 'attached', owned: false, activity: undefined, error: undefined });
         void this.refresh().catch(reportError);
         return;
@@ -217,7 +226,7 @@ class ServiceController {
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(500, deadline - Date.now())));
     }
-    if (!this.disposed) throw new Error(`The tmux service did not become reachable within 30 seconds. Inspect it with: tmux attach -t ${sessionName}`);
+    if (!this.disposed && generation === this.loginGeneration) throw new Error(`The tmux service did not become reachable within 30 seconds. Inspect it with: tmux attach -t ${sessionName}`);
   }
 
   async stop() {
@@ -235,6 +244,7 @@ class ServiceController {
       if (choice !== 'Stop service') return;
     }
     this.publish({ state: 'stopping', activity: 'Stopping the service…', error: undefined });
+    this.cancelLogin();
     try {
       await this.client.post('/api/v1/shutdown', {}, 5000);
     } catch (error) {
@@ -251,6 +261,7 @@ class ServiceController {
   async stopForBackendChange() {
     if (this.tunnelManager?.active) return;
     if (!this.startedSessionName || !['running', 'attached'].includes(this.lifecycle.state)) return;
+    this.cancelLogin();
     await this.client.post('/api/v1/shutdown', {}, 5000);
     this.startedSessionName = undefined;
     this.publish({ state: 'offline', owned: false, pid: undefined, startedAt: undefined, activity: undefined });
@@ -258,6 +269,7 @@ class ServiceController {
 
   /** Re-open one or all closed sessions through the same background secret protocol. */
   async login(machine, includeCredentialGroup = false) {
+    const generation = this.loginGeneration;
     if (this.tunnelManager?.active) {
       vscode.window.showInformationMessage('SSH sessions for a tunneled service are managed on the remote host. Connect there to log in to its clusters.');
       return;
@@ -271,6 +283,9 @@ class ServiceController {
     const settings = configuration();
     await validateExecutable(settings.executable);
     await validateBackgroundCredentialSupport(settings);
+    if (this.disposed || generation !== this.loginGeneration) return;
+    const cancellation = new vscode.CancellationTokenSource();
+    this.credentialCancellation = cancellation;
     this.publish({
       activity: machine
         ? `Logging in to ${machine}${includeCredentialGroup ? ' and its credential group' : ''}…`
@@ -283,15 +298,18 @@ class ServiceController {
         settings, typeof machine === 'string' ? machine : undefined, Boolean(includeCredentialGroup),
       )),
       {
-        onCredential: (request) => this.requestCredential(request),
-        onOutput: (line, recentLines) => this.processOutput(line, recentLines),
-        onProtocolError: (error) => this.publish({ error: error.message }),
+        onCredential: (request) => this.requestCredential(request, generation, cancellation.token),
+        onOutput: (line, recentLines) => { if (generation === this.loginGeneration) this.processOutput(line, recentLines); },
+        onProtocolError: (error) => { if (generation === this.loginGeneration) this.publish({ error: error.message }); },
       },
     );
     this.loginProcess = login;
     login.start();
     const result = await login.completion;
+    cancellation.dispose();
+    if (this.credentialCancellation === cancellation) this.credentialCancellation = undefined;
     if (this.loginProcess === login) this.loginProcess = undefined;
+    if (this.disposed || generation !== this.loginGeneration) return;
     const diagnostic = result.error?.message
       || [...result.recentLines].reverse().find((line) => line.stream === 'stderr')?.text;
     this.publish({ activity: undefined, ...(result.code && result.code !== 130 ? { error: diagnostic || `Login exited with status ${result.code}` } : {}) });
@@ -340,9 +358,17 @@ class ServiceController {
     return { outcome: 'updated', checkedAt };
   }
 
+  /** Cancel visible and queued prompts, including login still awaiting validation. */
+  cancelLogin() {
+    this.loginGeneration += 1;
+    this.credentialCancellation?.cancel();
+    this.loginProcess?.stop();
+    this.loginProcess = undefined;
+  }
+
   dispose() {
     this.disposed = true;
-    this.loginProcess?.stop();
+    this.cancelLogin();
     this.tunnelManager?.dispose();
   }
 
@@ -377,6 +403,7 @@ class ServiceController {
     if (this.tunnelManager?.active || this.connectingTunnel) throw new Error('Turn off the current tunnel before opening another.');
     const profile = this.tunnels.find((entry) => entry.name === name);
     if (!profile) throw new Error(`Unknown tunnel ${name}`);
+    this.cancelLogin();
     this.connectingTunnel = name;
     this.publish({ state: 'starting', activity: `Connecting to tunnel ${name}…`, error: undefined });
     try {

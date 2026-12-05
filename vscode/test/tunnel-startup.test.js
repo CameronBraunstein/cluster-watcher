@@ -35,6 +35,6 @@ test('tunnel loading resolves the local backend before publishing both service t
   await controller.loadTunnels();
   assert.deepEqual(calls, ['resolve', 'cli']);
   const html = renderStatus({ clusters: [] }, {}, {}, { service });
-  assert.match(html, /Start Server/);
+  assert.match(html, /Local Server/);
   assert.match(html, /Connect tunnel workstation/);
 });

@@ -52,3 +52,46 @@ test('password, OTP, and private key passphrase prompts remain masked', async ()
     assert.equal(await controller.requestCredential({ kind, prompt: 'Credential' }), 'secret');
   }
 });
+
+test('stopping cancels the visible credential prompt and rejects later prompts', async () => {
+  let dismiss;
+  let prompts = 0;
+  let killed = false;
+  const token = { isCancellationRequested: false };
+  const controller = new ServiceController({ post: async () => {} }, async () => {}, {}, { updateServer() {} });
+  controller.lifecycle.state = 'attached';
+  controller.startedSessionName = 'owned-session';
+  controller.loginProcess = { stop: () => { killed = true; } };
+  controller.credentialCancellation = { cancel: () => { token.isCancellationRequested = true; dismiss(undefined); } };
+  vscode.window.showInformationMessage = () => {};
+  vscode.window.showInputBox = (_options, suppliedToken) => {
+    prompts += 1;
+    assert.equal(suppliedToken, token);
+    return new Promise((resolve) => { dismiss = resolve; });
+  };
+  const generation = controller.loginGeneration;
+  const pending = controller.requestCredential({ kind: 'password', prompt: 'Password' }, generation, token);
+  await controller.stop();
+  assert.equal(await pending, undefined);
+  assert.equal(await controller.requestCredential({ kind: 'otp', prompt: 'Code' }, generation, token), undefined);
+  assert.equal(prompts, 1);
+  assert.equal(killed, true);
+  assert.equal(controller.lifecycle.state, 'offline');
+  assert.equal(controller.lifecycle.activity, undefined);
+});
+
+test('a late readiness response cannot reattach after the user stops the service', async () => {
+  let ready;
+  const controller = new ServiceController({
+    post: async () => {},
+    isClusterWatcherService: () => new Promise((resolve) => { ready = resolve; }),
+  }, async () => {}, {}, { updateServer() {} });
+  controller.lifecycle.state = 'attached';
+  controller.startedSessionName = 'owned-session';
+  vscode.window.showInformationMessage = () => {};
+  const waiting = controller.waitUntilReady('owned-session');
+  await controller.stop();
+  ready(true);
+  await waiting;
+  assert.equal(controller.lifecycle.state, 'offline');
+});
