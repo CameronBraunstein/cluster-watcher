@@ -705,6 +705,7 @@ test('tunnel controls use the real host in action and URL tooltips, with no conn
   const tunnels = [{ name: 'workstation', host: 'wks-24-0306.mpi-inf.mpg.de' }];
   const off = renderWelcome('Cluster Status', '', {}, { service: { state: 'offline', tunnels } });
   assert.match(off, /data-fast-tooltip="Tunnel to wks-24-0306\.mpi-inf\.mpg\.de"/);
+  assert.match(off, /\.tunnel-summary \.service-heading>strong\{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere\}/);
   const on = renderStatus({ clusters: [] }, {}, {}, { service: {
     state: 'attached', tunnels, activeTunnel: 'workstation', url: 'http://127.0.0.1:49100/',
   } });

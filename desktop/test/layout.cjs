@@ -1,7 +1,14 @@
 'use strict';
 
+const { renderStatus } = require('../../vscode/renderers');
+
 /** Check responsive shared-dashboard geometry in an actual Electron renderer. */
 async function assertDashboardLayout(contents) {
+  const tunnelHost = 'a-very-long-workstation-name.with-a-very-long-domain.example.org';
+  const statusHtml = renderStatus({ clusters: [] }, {}, {}, { service: {
+    state: 'offline', tunnels: [{ name: 'workstation', host: tunnelHost }],
+  } });
+  const tunnelRow = statusHtml.match(/<div class="service-summary tunnel-summary">.*?<\/div>/s)[0];
   await contents.executeJavaScript(`(async () => {
     const check = (condition, message) => { if (!condition) throw new Error(message); };
     const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -66,19 +73,20 @@ async function assertDashboardLayout(contents) {
             const center = first.top + first.height / 2;
             const textButton = card.querySelector('.actions > .secondary');
             const textSize = parseFloat(frame.contentWindow.getComputedStyle(textButton).fontSize);
-            check(textSize >= 8 && textSize <= 11, 'Button text should stay within the even size range');
+            check(textSize >= 8 && textSize <= 10, 'Button text should stay within the even size range');
             const actionGap = parseFloat(frame.contentWindow.getComputedStyle(card.querySelector('.actions')).columnGap);
+            check(actionGap >= 1, 'Actions must retain at least one pixel of separation');
             if (width === 320) {
               check(actionGap >= 6, 'Roomy cards should leave six pixels between actions');
               wideTextSize = textSize;
-              check(textSize >= 10.9 && textSize <= 11 && textButton.getBoundingClientRect().height >= 23,
+              check(textSize >= 9.9 && textSize <= 10 && textButton.getBoundingClientRect().height >= 22,
                 'Roomy cards should have larger text and button padding');
               check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 16,
                 'Roomy cards should have a larger archive icon');
             } else if (width === 140) {
               check(actionGap <= 1, 'Narrow cards should reduce action gaps before shrinking text');
               check(textSize >= 8, 'Narrow buttons should use the larger eight-pixel minimum');
-              check(wideTextSize - textSize <= 3, 'Button text should have a restrained size range');
+              check(wideTextSize - textSize <= 2, 'Button text should have a restrained size range');
               check(textSize < wideTextSize, 'Buttons must shrink with narrow cards');
             }
             for (const button of buttons) {
@@ -86,6 +94,7 @@ async function assertDashboardLayout(contents) {
               check(box.left >= bounds.left && box.right <= bounds.right,
                 'Job action overflows a narrow card: ' + button.textContent);
               check(Math.abs(box.top + box.height / 2 - center) < 1, 'Job actions must remain on the same row');
+              check(Math.abs(box.height - first.height) < 1, 'Archive and other buttons must have equal heights');
               check(button.scrollWidth <= button.clientWidth + 1,
                 'Job action label should fit without ellipsis: ' + button.textContent + ' at ' + width + 'px');
               const color = frame.contentWindow.getComputedStyle(button).backgroundColor;
@@ -113,6 +122,20 @@ async function assertDashboardLayout(contents) {
           === 'rgb(77, 77, 77)', 'Job ID should remain neutral gray');
         theme.remove();
         card.open = false;
+      } else {
+        doc.body.insertAdjacentHTML('beforeend', ${JSON.stringify(tunnelRow)});
+        const row = doc.body.lastElementChild;
+        const label = row.querySelector('strong');
+        const toggle = row.querySelector('.service-toggle');
+        await settle();
+        const box = label.getBoundingClientRect();
+        check(label.textContent === 'tunnel to ' + ${JSON.stringify(tunnelHost)}, 'Tunnel labels must retain the full hostname');
+        check(box.height > toggle.getBoundingClientRect().height * 2, 'Long tunnel names must wrap on narrow views');
+        check(label.scrollWidth <= label.clientWidth + 1, 'Wrapped tunnel names must not overflow');
+        check(box.left >= toggle.getBoundingClientRect().right && box.right <= frame.clientWidth,
+          'Toggle should stay to the left of the wrapped label within the view');
+        check(frame.contentWindow.getComputedStyle(label).textOverflow !== 'ellipsis', 'Tunnel names must not use ellipses');
+        row.remove();
       }
       clone.remove();
       frame.style.width = originalWidth;
