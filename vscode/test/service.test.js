@@ -190,7 +190,8 @@ test('extension runs beside the workspace so remote sessions remain reusable', (
   assert.equal(commands.has('clusterWatcher.refreshServerBusy'), false);
   assert.equal(commands.get('clusterWatcher.startService').icon, '$(play)');
   assert.equal(commands.get('clusterWatcher.stopService').title, 'Cluster Watcher: Stop Service');
-  const extensionSource = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  const extensionSource = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8')
+    + readFileSync(path.join(__dirname, '..', 'service-controller.js'), 'utf8');
   assert.match(extensionSource, /this\.view\.description = undefined/);
   assert.match(extensionSource, /renderStatus\(this\.payload, this\.disclosures, this\.freshness\(\), server\)/);
   assert.doesNotMatch(extensionSource, /renderServerStatus|ServerSidebarProvider|clusterWatcher\.server/);
@@ -296,7 +297,8 @@ test('a plain-text 404 suggests upgrading an older service', () => {
 test('login is allowlisted and dispatched through the background controller', () => {
   const commands = manifest.contributes.commands.map((command) => command.command);
   assert.ok(commands.includes('clusterWatcher.login'));
-  const extensionSource = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  const extensionSource = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8')
+    + readFileSync(path.join(__dirname, '..', 'service-controller.js'), 'utf8');
   assert.match(extensionSource, /'clusterWatcher\.refresh', 'clusterWatcher\.login'/);
   assert.match(extensionSource, /controller\.login\(machine, includeCredentialGroup\)/);
   assert.doesNotMatch(extensionSource, /createTerminal\([^)]*Login/);

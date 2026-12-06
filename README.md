@@ -2,7 +2,7 @@
 
 **See your Slurm and HTCondor jobs and find usable GPU capacity across several clusters without checking each one separately.**
 
-When you work across multiple clusters, the same questions recur: *Which jobs are running? Why is one still pending? Which machines have free GPUs?* Cluster Watcher brings the answers into a VS Code sidebar, a browser dashboard, and terminal boards. All three use your configured SSH connections; on systems with password and one-time-code login, reusable sessions avoid prompting on every refresh.
+When you work across multiple clusters, the same questions recur: *Which jobs are running? Why is one still pending? Which machines have free GPUs?* Cluster Watcher brings the answers into a VS Code sidebar, a desktop application, a browser dashboard, and terminal boards. They use your configured SSH connections; on systems with password and one-time-code login, reusable sessions avoid prompting on every refresh.
 
 Cluster Watcher observes jobs and capacity. It does not submit jobs or choose a partition for you. Slurm waits and start times are estimates, not reservations. HTCondor does not provide an equivalent generic start-time prediction for hypothetical jobs.
 
@@ -58,6 +58,7 @@ Do not put passwords or one-time codes in the TOML file. Cluster Watcher uses SS
 | --- | --- | --- |
 | VS Code | Install the Cluster Watcher extension, open its Activity Bar view, and turn on the service. | Jobs, logs, partition cards, and SSH sessions alongside your code. |
 | Browser | `cluster-watcher serve --jobs-api` | The same compact job and cluster cards as the VS Code sidebar, with Cluster Status on the left. |
+| Desktop | Open **Cluster Watcher** from your application menu after installing the desktop package. | The shared dashboard in its own pinnable window, with local service, SSH login, and tunnel controls. |
 | Terminal | `cluster-watcher jobs` and `cluster-watcher status` | Fast readouts, including from an SSH terminal. |
 
 The VS Code extension can install a matching backend on first use. A development checkout works with `python3 cluster_watcher.py <command>` or `python3 -m clusterwatcher <command>`.
@@ -76,6 +77,59 @@ tmux -V
 ```
 
 On macOS with Homebrew, use `brew install tmux`. Then select **Cluster Watcher: Start Service & SSH Sessions** in VS Code. If you see **tmux is required**, follow the [extension troubleshooting steps](vscode/README.md#tmux-is-required). Running `cluster-watcher serve --jobs-api` directly in a terminal does not require `tmux`; keep that terminal open while using the service.
+
+### Desktop application (Electron)
+
+The desktop application uses the **same dashboard HTML, cards, styles, and browser interaction code** as the other graphical views. Its native host reuses the VS Code service controller for tmux startup, password/OTP prompts, cancellation, and tunnels. It adds a window, application menu, icon, and local preferences. Linux is the initial tested packaging target.
+
+<p align="center"><img src="docs/images/desktop.png" alt="Electron desktop dashboard rendering sample cluster capacity and a running job with the shared VS Code card layout" width="850"></p>
+
+Install the standalone `cluster-watcher` backend using the instructions above, and install `tmux` if you want to start a local service from the application. The desktop package includes Electron, so end users do not need Node.js or Python. The backend remains a separate install, allowing the desktop app, terminal command, and VS Code extension to share the same service and SSH sessions. The desktop can also attach to an already-running loopback service without launching a backend process.
+
+To run from this checkout, use **Node.js 22.12 or newer**:
+
+```bash
+cd desktop
+npm ci
+npm start
+```
+
+The application attaches to `http://127.0.0.1:8080/` by default. Turn on **local server** to start a persistent tmux service and log in using the normal password/OTP dialogs. Stopping the service cancels pending login prompts. Closing the application leaves the tmux service and established SSH masters running. Reopening attaches to that service; it does not start a duplicate.
+
+The **Application** menu can choose a local backend executable, select `clusters.toml`, create a configuration from the example, reload configuration, or change the loopback server address. The backend's default config path is used until you select a file. You can also create your config with `cluster-watcher init`. **configure clusters** opens the shared TOML editor when connected, or the local file in your system editor while offline. After editing externally, use **Application → Reload configuration**; restart a running backend to apply changes to its monitored clusters.
+
+Configured `[[tunnel]]` entries appear below the local toggle, just as in VS Code. A tunnel starts a local SSH forward and attaches to or starts the remote service. It does not start a local monitoring server. A local server that was already running stays running. The app runs on the machine where you launch it, so its backend path and SSH keys must be available on that machine.
+
+Desktop archives and disclosure state persist independently from VS Code and your browser, and are separated by service/tunnel so similarly named clusters cannot share archived jobs accidentally. Logs and scripts open in the shared viewer dialog. The app never saves passwords or OTPs. Desktop preferences are stored separately from cluster configuration, under Electron's application-data directory (`~/.config/cluster-watcher-desktop/settings.json` on a typical Linux desktop).
+
+Build installable Linux packages from the repository root:
+
+```bash
+cd desktop
+npm ci
+npm run package:linux
+```
+
+This writes a `.deb` and an `.AppImage` to `desktop/dist/`. The build packages the frontend; it does not publish or install anything. On Debian/Ubuntu, install the `.deb` to register the application and icon:
+
+```bash
+# From the repository root, for an x86-64 build:
+sudo apt install ./desktop/dist/cluster-watcher-desktop-*-linux-amd64.deb
+```
+
+Open **Cluster Watcher** from the applications menu, then use your desktop's **Pin** or **Add to Favorites** action. The `.deb` supplies the desktop entry and icon. The portable AppImage can be launched directly after `chmod +x`; menu registration for an AppImage depends on your desktop's AppImage integration. Uninstall the Debian package with `sudo apt remove cluster-watcher-desktop`; the backend and personal configuration are separate. Desktop packages are currently unsigned development builds, not automatically published releases.
+
+To verify desktop changes:
+
+```bash
+cd desktop
+npm test
+npm run test:smoke
+# On a headless Linux CI host, after npm run build:
+xvfb-run -a node_modules/.bin/electron --no-sandbox test/smoke.cjs
+```
+
+The smoke test uses a simulated local service, opens a real Electron window, checks the shared cards, archives, tunnel switching, credential cancellation, and renderer isolation, and confirms that closing the window preserves the service. The `--no-sandbox` flag above is for the isolated CI test environment; normal application launch keeps Electron's sandbox enabled. CI builds the Linux artifacts for download without publishing them. The release script keeps the desktop version aligned with the backend and extension; desktop artifacts are currently distributed separately from the published VSIX.
 
 ### Connect to a service through SSH
 

@@ -28,9 +28,15 @@ interactive MFA is required.
 | Present live terminal views | `cluster-watcher status [SECONDS]` and `cluster-watcher jobs [SECONDS]` | May prompt if no SSH master exists | No |
 | Launch an existing script on an unmanaged SSH host | `cluster-watcher submit CLUSTER MACHINE DIRECTORY SCRIPT` | `scheduler = "direct"`, configured member host, SSH key or agent, remote tmux | **Yes** |
 
-The browser and VS Code extension are human interfaces, not automation
+The browser, Electron desktop application, and VS Code extension are human interfaces, not automation
 contracts. Their archives and expanded/collapsed state are local UI state and
 do not archive, hold, or modify remote jobs.
+
+The desktop frontend lives in `desktop/` and shares the browser/VS Code renderer
+and service/session controller. It can attach to the same loopback server or use
+configured SSH tunnels. Closing its window preserves a tmux server and existing
+SSH masters; only desktop-owned login prompts and tunnel forwards are stopped.
+Agents should continue to use the versioned backend API, not Electron IPC.
 
 Direct SSH jobs appear in My Jobs and the cluster job bar. The cluster status
 lists the configured hosts and running job counts. CPU/GPU requests read from

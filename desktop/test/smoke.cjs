@@ -1,0 +1,117 @@
+'use strict';
+
+/** Real Electron renderer smoke test; all API responses are local fixtures. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { EventEmitter } = require('node:events');
+const { execFileSync } = require('node:child_process');
+const { app } = require('electron');
+const { createDesktop, registerScheme } = require('../build/main.cjs');
+const { CancellationTokenSource } = require('../ui.cjs');
+registerScheme();
+app.setName('Cluster Watcher');
+app.setDesktopName('org.clusterwatcher.Desktop.desktop');
+if (process.platform === 'linux' && process.env.DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'x11');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cluster-watcher-desktop-smoke-'));
+app.setPath('userData', root);
+process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } catch (_error) { /* Chromium may still hold its temporary profile. */ } });
+const now = new Date().toISOString();
+const fixture = http.createServer((request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  const payload = request.url.startsWith('/api/v1/service')
+    ? { schema_version: '1.0', pid: 1234, started_at: now, jobs_api_enabled: true }
+    : request.url.startsWith('/api/v1/jobs')
+      ? { schema_version: '1.0', generated_at: now, jobs: [{ cluster: 'demo', job_id: '42', name: 'Desktop smoke job', state: 'RUNNING', partition: 'gpu', gpu_count: 1, elapsed_seconds: 900, time_limit_seconds: 3600, submit_time: now }], clusters: [{ name: 'demo', reachable: true }] }
+      : request.url.startsWith('/api/v1/snapshot')
+        ? { schema_version: '1.0', generated_at: now, clusters: [{ name: 'demo', reachable: true, user_jobs: { running: 1 }, partitions: [{
+          name: 'gpu', cpus: { total: 128 }, gpus: { total: 8, allocated: 4, idle: 4, schedulable_idle: 4,
+            models: [{ name: 'NVIDIA H100', vram_gb: 80, fp16_bf16_tensor_tflops: 756 }] },
+          node_states: { IDLE: 1, ALLOCATED: 1 }, nodes: [],
+          wait_estimates: [{ gpus: 1, estimated_wait_seconds: 0 }, { gpus: 2, estimated_wait_seconds: 1200 }],
+        }] }] }
+        : { schema_version: '1.0', machines: [] };
+  response.end(JSON.stringify(payload));
+});
+
+void (async () => {
+  let desktop;
+  try {
+    await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${fixture.address().port}/`;
+    const settingsFile = path.join(root, 'settings.json');
+    fs.writeFileSync(settingsFile, JSON.stringify({ backendUrl: url }));
+    await app.whenReady();
+    desktop = await createDesktop({ settingsFile, initialize: false, show: true });
+    desktop.window.webContents.on('console-message', (event) => console.log('renderer:', event.message));
+    desktop.window.webContents.on('preload-error', (_event, _path, error) => console.error(error));
+    const deadline = Date.now() + 15000;
+    let rendered = false;
+    while (Date.now() < deadline) {
+      rendered = await desktop.window.webContents.executeJavaScript(`(() => {
+        const jobs = document.getElementById('jobs-frame')?.contentDocument?.body?.textContent || '';
+        const status = document.getElementById('status-frame')?.contentDocument?.body?.textContent || '';
+        return jobs.includes('Desktop smoke job') && status.includes('demo');
+      })()`);
+      if (rendered) break;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    assert.equal(rendered, true, 'Shared job and cluster cards did not render');
+    assert.equal(await desktop.window.webContents.executeJavaScript("document.getElementById('jobs-pane').open"), true);
+    assert.deepEqual(await desktop.window.webContents.executeJavaScript(`({
+      node: typeof require, bridge: typeof window.clusterWatcherDesktop,
+      frameBridge: typeof document.getElementById('jobs-frame').contentWindow.clusterWatcherDesktop,
+    })`), { node: 'undefined', bridge: 'object', frameBridge: 'undefined' });
+    assert.equal(await desktop.window.webContents.executeJavaScript("fetch('/api/v1/commands').then(r=>r.status)"), 404);
+    if (process.platform === 'linux' && process.env.DISPLAY) {
+      try {
+        const xid = `0x${desktop.window.getNativeWindowHandle().readUInt32LE().toString(16)}`;
+        const wmClass = execFileSync('xprop', ['-id', xid, 'WM_CLASS'], { encoding: 'utf8' });
+        assert.match(wmClass, /org\.clusterwatcher\.Desktop/, 'Window class must match the pin-able desktop entry');
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+    const cancellation = new CancellationTokenSource();
+    const prompt = desktop.ui.window.showInputBox({ password: true, prompt: 'Simulated credential; do not enter a password' }, cancellation.token);
+    cancellation.cancel();
+    assert.equal(await prompt, undefined);
+    const image = await desktop.window.webContents.capturePage();
+    fs.writeFileSync(path.join(os.tmpdir(), 'cluster-watcher-desktop-smoke.png'), image.toPNG());
+    await desktop.window.webContents.executeJavaScript(`document.getElementById('jobs-frame').contentDocument.querySelector('[data-command="clusterWatcher.archiveJob"]').click()`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await desktop.window.reload();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.match(await desktop.window.webContents.executeJavaScript("document.getElementById('jobs-frame').contentDocument.body.textContent"), /Archive \(1\)/);
+    // Simulate an SSH forward to the fixture; no real machine is contacted.
+    const forward = new EventEmitter();
+    forward.stderr = new EventEmitter();
+    forward.exitCode = null;
+    forward.signalCode = null;
+    forward.kill = () => { forward.killed = true; };
+    desktop.controller.tunnels = [{ name: 'test-tunnel', host: 'example.invalid', username: 'test', port: 22, remote_port: 8080 }];
+    Object.assign(desktop.controller.tunnelManager, { allocatePort: async () => fixture.address().port,
+      startForward: () => forward, forwardListening: async () => true,
+      executeRemote: () => assert.fail('Existing service must be reused') });
+    await desktop.controller.toggleTunnel('test-tunnel');
+    let tunnelJobs = '';
+    const tunnelDeadline = Date.now() + 5000;
+    while (Date.now() < tunnelDeadline) {
+      try { tunnelJobs = await desktop.window.webContents.executeJavaScript("document.getElementById('jobs-frame')?.contentDocument?.body?.innerText || ''"); } catch (_error) { /* Reload in progress. */ }
+      if (/Running \(1\)/.test(tunnelJobs)) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.match(tunnelJobs, /Running \(1\)/, JSON.stringify(desktop.snapshot()));
+    assert.match(tunnelJobs, /Archive \(0\)/, 'Archives must be separate across services');
+    await new Promise((resolve) => { desktop.window.once('closed', resolve); desktop.window.close(); });
+    assert.equal(forward.killed, true);
+    assert.equal((await fetch(`${url}api/v1/service`)).status, 200, 'Closing desktop must preserve the server');
+    console.log('Desktop smoke passed: shared cards, isolated renderer, restricted API, persistent service.');
+    fixture.close();
+    app.exit(0);
+  } catch (error) {
+    console.error(error);
+    fixture.close();
+    app.exit(1);
+  }
+})();

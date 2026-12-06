@@ -138,6 +138,8 @@ config_path = "/home/alice/clusters.toml"
         self.assertIn("standalone_artifact_name", specification)
         self.assertIn("name=artifact_name", specification)
         self.assertIn('"pyproject.toml"', specification)
+        self.assertIn("browser.html", project["tool"]["setuptools"]["package-data"]["clusterwatcher"])
+        self.assertIn('"browser.html"', specification)
         self.assertNotIn("gpu_profiles.toml", specification)  # Personal config, never bundled.
         self.assertNotIn("COLLECT(", specification)  # EXE receives data directly in one-file mode.
 

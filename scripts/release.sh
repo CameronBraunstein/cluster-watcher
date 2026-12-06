@@ -155,11 +155,13 @@ read -r BEHIND AHEAD < <(git rev-list --left-right --count "$REMOTE/$DEFAULT_BRA
 read_versions() {
   PY_VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
   EXT_VERSION="$(node -p 'require("./vscode/package.json").version')"
+  DESKTOP_VERSION="$(node -p 'require("./desktop/package.json").version')"
+  DESKTOP_LOCK_VERSION="$(node -p 'const l = require("./desktop/package-lock.json"); l.version + " " + l.packages[""].version')"
   LOCK_VERSION="$(node -p 'const l = require("./vscode/package-lock.json"); l.version + " " + l.packages[""].version')"
 }
 read_versions
-[[ "$PY_VERSION" == "$EXT_VERSION" && "$LOCK_VERSION" == "$EXT_VERSION $EXT_VERSION" ]] \
-  || die "versions disagree: pyproject=$PY_VERSION package.json=$EXT_VERSION package-lock=$LOCK_VERSION"
+[[ "$PY_VERSION" == "$EXT_VERSION" && "$LOCK_VERSION" == "$EXT_VERSION $EXT_VERSION" && "$DESKTOP_VERSION" == "$EXT_VERSION" && "$DESKTOP_LOCK_VERSION" == "$EXT_VERSION $EXT_VERSION" ]] \
+  || die "versions disagree: pyproject=$PY_VERSION extension=$EXT_VERSION extension-lock=$LOCK_VERSION desktop=$DESKTOP_VERSION desktop-lock=$DESKTOP_LOCK_VERSION"
 CURRENT="$PY_VERSION"
 
 SEMVER='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
@@ -249,6 +251,8 @@ replace("vscode/package.json", r'^(  "version": ")[^"]+(")', rf"\g<1>{new}\g<2>"
 # package-lock.json: root "version" and packages[""].version, which are the
 # first two "version" keys; dependency versions come later.
 replace("vscode/package-lock.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\g<2>", 2)
+replace("desktop/package.json", r'^(  "version": ")[^"]+(")', rf"\g<1>{new}\g<2>", 1, re.M)
+replace("desktop/package-lock.json", r'("version": ")[^"]+(")', rf"\g<1>{new}\g<2>", 2)
 replace("vscode/CHANGELOG.md", r"^## Unreleased[ \t]*\n", f"## Unreleased\n\n## {new} - {today}\n", 1, re.M)
 PY
 }
@@ -260,15 +264,15 @@ elif (( DRY_RUN )); then
   bump_files "$NEW"
   git --no-pager diff --stat
   git --no-pager diff -- vscode/CHANGELOG.md | head -n 20
-  git checkout --quiet -- pyproject.toml vscode/package.json vscode/package-lock.json vscode/CHANGELOG.md
+  git checkout --quiet -- pyproject.toml vscode/package.json vscode/package-lock.json desktop/package.json desktop/package-lock.json vscode/CHANGELOG.md
   info "files restored"
 else
   step "Bump version to $NEW"
   bump_files "$NEW"
   read_versions
-  [[ "$PY_VERSION" == "$NEW" && "$EXT_VERSION" == "$NEW" && "$LOCK_VERSION" == "$NEW $NEW" ]] \
+  [[ "$PY_VERSION" == "$NEW" && "$EXT_VERSION" == "$NEW" && "$LOCK_VERSION" == "$NEW $NEW" && "$DESKTOP_VERSION" == "$NEW" && "$DESKTOP_LOCK_VERSION" == "$NEW $NEW" ]] \
     || die "version bump did not apply cleanly (pyproject=$PY_VERSION package.json=$EXT_VERSION lock=$LOCK_VERSION)"
-  git add pyproject.toml vscode/package.json vscode/package-lock.json vscode/CHANGELOG.md
+  git add pyproject.toml vscode/package.json vscode/package-lock.json desktop/package.json desktop/package-lock.json vscode/CHANGELOG.md
   git commit --quiet -m "Release $TAG"
   info "committed $(git rev-parse --short HEAD)"
 fi

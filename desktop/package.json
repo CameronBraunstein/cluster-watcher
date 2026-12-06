@@ -1,0 +1,43 @@
+{
+  "name": "cluster-watcher-desktop",
+  "productName": "Cluster Watcher",
+  "version": "0.2.4",
+  "description": "Desktop frontend for Cluster Watcher jobs, capacity and SSH sessions",
+  "homepage": "https://github.com/CameronBraunstein/cluster-watcher",
+  "author": "Cameron Braunstein",
+  "license": "GPL-3.0-or-later",
+  "engines": { "node": ">=22.12.0" },
+  "main": "build/main.cjs",
+  "desktopName": "org.clusterwatcher.Desktop.desktop",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "start": "npm run build && node scripts/launch.cjs",
+    "test": "node --test test/*.test.cjs",
+    "test:smoke": "npm run build && node scripts/launch.cjs test/smoke.cjs",
+    "package:dir": "npm run build && electron-builder --dir",
+    "package:linux": "npm run build && electron-builder --linux deb AppImage --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
+  },
+  "build": {
+    "appId": "org.clusterwatcher.Desktop",
+    "executableName": "cluster-watcher-desktop",
+    "artifactName": "cluster-watcher-desktop-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["build/**/*", "package.json"],
+    "linux": {
+      "target": ["deb", "AppImage"],
+      "icon": "assets/icon.png",
+      "category": "Development",
+      "syncDesktopName": true,
+      "synopsis": "Monitor cluster jobs and capacity",
+      "desktop": { "entry": { "StartupWMClass": "org.clusterwatcher.Desktop" } }
+    },
+    "deb": { "maintainer": "Cluster Watcher contributors" },
+    "mac": { "category": "public.app-category.developer-tools" },
+    "win": { "target": "nsis" }
+  }
+}

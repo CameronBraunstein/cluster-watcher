@@ -19,6 +19,7 @@ analysis = Analysis(
     binaries=[],
     # Ship the shared browser renderer; the GPU catalog stays in personal config.
     datas=[
+        (str(project_root / "clusterwatcher" / "browser.html"), "clusterwatcher"),
         (str(project_root / "clusterwatcher" / "browser-ui.js"), "clusterwatcher"),
         (str(project_root / "pyproject.toml"), "."),
     ],

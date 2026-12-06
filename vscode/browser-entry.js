@@ -3,13 +3,16 @@
 /** Browser host for the same job and cluster documents used by the VS Code sidebar. */
 
 const {
-  jobKey, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus,
+  jobKey, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus, renderWelcome,
 } = require('./renderers');
 const { retainJobsOnFailure } = require('./job-retention');
 
 const ARCHIVE_KEY = 'cluster-watcher.archived-jobs.v1';
 const VIEW_STATE_KEY = 'cluster-watcher.shared-ui-state.v1';
 const FRAME_SOURCE = 'cluster-watcher-browser-frame';
+const DESKTOP_COMMANDS = new Set(['clusterWatcher.startService', 'clusterWatcher.stopService',
+  'clusterWatcher.login', 'clusterWatcher.toggleTunnel', 'clusterWatcher.openSettings',
+  'clusterWatcher.runSetup', 'clusterWatcher.openDashboard', 'clusterWatcher.copyServiceCommand']);
 
 /** Keep embedded JSON from ending an inline script or creating HTML markup. */
 function scriptJson(value) {
@@ -38,9 +41,14 @@ html,body{overflow:hidden}body{background:var(--vscode-sideBar-background)}
 `;
 
 /** Embed a small host bridge before the sidebar document's own script. */
-function frameDocument(html, view, state = {}) {
-  const nonce = /<script nonce="([a-f0-9]+)">/.exec(html)?.[1];
+function frameDocument(html, view, state = {}, parentNonce) {
+  let nonce = /<script nonce="([a-f0-9]+)">/.exec(html)?.[1];
   if (!nonce || !['jobs', 'status'].includes(view)) throw new Error('Sidebar document is missing its script nonce');
+  if (parentNonce) {
+    if (!/^[a-f0-9]{32}$/.test(parentNonce)) throw new Error('Invalid parent script nonce');
+    html = html.replaceAll(nonce, parentNonce);
+    nonce = parentNonce;
+  }
   const bridge = `(() => {
     const view = ${scriptJson(view)};
     let state = ${scriptJson(state)};
@@ -111,12 +119,21 @@ async function pollJson(path, etag, fetcher = globalThis.fetch) {
 }
 
 /** Start independent polling of the existing jobs and status JSON APIs. */
-function startBrowser() {
+async function startBrowser() {
   const frames = {
     jobs: document.getElementById('jobs-frame'),
     status: document.getElementById('status-frame'),
   };
   if (!frames.jobs || !frames.status) return;
+  const desktop = window.clusterWatcherDesktop;
+  let hostState = desktop ? await desktop.getState() : null;
+  const endpointKey = hostState?.endpointKey || '';
+  // A desktop window has one stable origin across tunnels. Namespace archives
+  // and disclosure state so identical job IDs on different services cannot mix.
+  const storage = desktop ? {
+    getItem: (key) => localStorage.getItem(`desktop:${endpointKey}:${key}`),
+    setItem: (key, value) => localStorage.setItem(`desktop:${endpointKey}:${key}`, value),
+  } : localStorage;
   const panes = {
     jobs: document.getElementById('jobs-pane'),
     status: document.getElementById('status-pane'),
@@ -129,9 +146,9 @@ function startBrowser() {
   const configText = document.getElementById('config-text');
   const configFeedback = document.getElementById('config-feedback');
   let configEtag = null;
-  const archive = readArchive(localStorage);
+  const archive = readArchive(storage);
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}') || {}; } catch (_error) { saved = {}; }
+  try { saved = JSON.parse(storage.getItem(VIEW_STATE_KEY) || '{}') || {}; } catch (_error) { saved = {}; }
   const frameStates = saved.frames && typeof saved.frames === 'object' ? saved.frames : {};
   const disclosures = saved.disclosures && typeof saved.disclosures === 'object'
     ? saved.disclosures : { jobs: {}, status: {} };
@@ -139,10 +156,11 @@ function startBrowser() {
     if (typeof saved.panes?.[view] === 'boolean') panes[view].open = saved.panes[view];
     panes[view].addEventListener('toggle', persistState);
   }
+  let jobsOpenWhenConnected = panes.jobs.open;
   let jobsPayload = null;
   let statusPayload = null;
-  let service = { state: 'attached', url: location.href };
-  let sessions = {};
+  let service = hostState?.service || { state: 'attached', url: location.href };
+  let sessions = hostState?.sessions || {};
   let jobsDisabled = false;
   let jobsEtag = null;
   let statusEtag = null;
@@ -150,15 +168,15 @@ function startBrowser() {
   const busy = { jobs: false, status: false };
 
   function persistState() {
-    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({
+    storage.setItem(VIEW_STATE_KEY, JSON.stringify({
       frames: frameStates,
       disclosures,
-      panes: { jobs: panes.jobs.open, status: panes.status.open },
+      panes: { jobs: desktop && !online() ? jobsOpenWhenConnected : panes.jobs.open, status: panes.status.open },
     }));
   }
 
   function persistArchive() {
-    localStorage.setItem(ARCHIVE_KEY, JSON.stringify({
+    storage.setItem(ARCHIVE_KEY, JSON.stringify({
       version: 1, jobs: [...archive.archived.values()], restored_jobs: [...archive.restored.values()],
     }));
   }
@@ -170,10 +188,15 @@ function startBrowser() {
   }
 
   function setFrame(view, html) {
-    frames[view].srcdoc = frameDocument(html, view, frameStates[view] || {});
+    frames[view].srcdoc = frameDocument(html, view, frameStates[view] || {},
+      document.querySelector('meta[name="cluster-watcher-frame-nonce"]')?.content);
   }
 
   function renderJobsView() {
+    if (desktop && !online()) {
+      setFrame('jobs', renderWelcome('My Jobs', ''));
+      return;
+    }
     if (jobsDisabled) {
       setFrame('jobs', renderJobsApiDisabled('My Jobs', 'cluster-watcher serve --jobs-api'));
       return;
@@ -199,12 +222,44 @@ function startBrowser() {
   }
 
   function renderStatusView() {
+    const server = { service, sessions, sessionsError: hostState?.sessionsError };
+    if (desktop && !online()) {
+      setFrame('status', renderWelcome('Cluster Status', '', {}, server));
+      return;
+    }
     if (!statusPayload) {
-      setFrame('status', renderLoading('Cluster Status', {}, false, { service }));
+      setFrame('status', renderLoading('Cluster Status', {}, false, server));
       return;
     }
     setFrame('status', renderStatus(statusPayload, disclosures.status || {}, { updatedAt: statusPayload.generated_at },
-      { service, sessions }));
+      server));
+  }
+
+  function online() { return ['attached', 'running'].includes(service.state); }
+
+  /** Apply native lifecycle updates without waiting for cluster data to arrive. */
+  function updateDesktop(next) {
+    if (next.endpointKey !== endpointKey) { location.reload(); return; }
+    const wasOnline = online();
+    const changed = JSON.stringify(hostState) !== JSON.stringify(next);
+    hostState = next;
+    service = next.service;
+    sessions = next.sessions || {};
+    notice.textContent = next.notice || '';
+    if (changed) renderStatusView();
+    if (wasOnline !== online()) {
+      jobsDisabled = false;
+      jobsEtag = null;
+      statusEtag = null;
+      renderJobsView();
+      if (online()) {
+        panes.jobs.open = jobsOpenWhenConnected;
+        void refreshJobs(); void refreshStatus();
+      } else {
+        jobsOpenWhenConnected = panes.jobs.open;
+        panes.jobs.open = false;
+      }
+    }
   }
 
   async function getJson(path) { return (await pollJson(path)).payload; }
@@ -248,7 +303,7 @@ function startBrowser() {
   }
 
   async function refreshJobs() {
-    if (busy.jobs || jobsDisabled) return;
+    if (busy.jobs || jobsDisabled || (desktop && !online())) return;
     busy.jobs = true;
     try {
       const result = await pollJson('/api/v1/jobs', jobsEtag);
@@ -273,7 +328,7 @@ function startBrowser() {
   }
 
   async function refreshStatus() {
-    if (busy.status) return;
+    if (busy.status || (desktop && !online())) return;
     busy.status = true;
     try {
       const result = await pollJson('/api/v1/snapshot?detail=summary', statusEtag);
@@ -289,6 +344,7 @@ function startBrowser() {
   }
 
   async function refreshService() {
+    if (desktop) { updateDesktop(await desktop.refresh()); return; }
     const results = await Promise.allSettled([getJson('/api/v1/service'), getJson('/api/v1/sessions')]);
     let changed = false;
     if (results[0].status === 'fulfilled') {
@@ -312,6 +368,10 @@ function startBrowser() {
   }
 
   async function command(name, args) {
+    if (desktop && (DESKTOP_COMMANDS.has(name) || (name === 'clusterWatcher.editConfig' && !online()))) {
+      await desktop.command(name, args);
+      return;
+    }
     const [first, second, third] = args;
     if (name === 'clusterWatcher.archiveJob' || name === 'clusterWatcher.restoreJob') {
       const key = String(first || '');
@@ -373,7 +433,7 @@ function startBrowser() {
       disclosures[view] = { ...(disclosures[view] || {}), [message.key]: Boolean(message.open) };
       persistState();
     } else if (message?.type === 'copy') {
-      void navigator.clipboard.writeText(message.text);
+      void (desktop ? desktop.copyText(message.text) : navigator.clipboard.writeText(message.text));
     } else if (message?.type === 'command') {
       void command(message.command, Array.isArray(message.args) ? message.args : [])
         .catch((error) => showMessage('Cluster Watcher', error.message));
@@ -393,6 +453,12 @@ function startBrowser() {
   document.getElementById('config-save').addEventListener('click', () => {
     void saveConfig().catch((error) => { configFeedback.textContent = error.message; });
   });
+  if (desktop) {
+    desktop.onState(updateDesktop);
+    // Close the subscription gap between the initial state read and listener.
+    updateDesktop(await desktop.getState());
+    if (!online()) panes.jobs.open = false;
+  }
   renderJobsView();
   renderStatusView();
   void refreshJobs();
@@ -407,4 +473,4 @@ if (typeof window !== 'undefined') {
   else startBrowser();
 }
 
-module.exports = { frameDocument, pollJson, readArchive, scriptJson };
+module.exports = { DESKTOP_COMMANDS, frameDocument, pollJson, readArchive, scriptJson };

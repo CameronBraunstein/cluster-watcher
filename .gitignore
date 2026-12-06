@@ -7,6 +7,9 @@ vscode/*.tgz
 vscode/.vscode-test/
 vscode/backend-assets/
 vscode/backend-manifest.json
+desktop/node_modules/
+desktop/build/
+desktop/dist/
 
 # Personal files kept locally, never published.
 clusters.toml

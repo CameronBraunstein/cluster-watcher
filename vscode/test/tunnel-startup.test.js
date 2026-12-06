@@ -16,7 +16,7 @@ test('tunnel loading resolves the local backend before publishing both service t
         get: (key, fallback) => key === 'executable' ? '/missing/remote/cluster-watcher' : fallback,
       }) } };
       const actual = originalLoad.call(this, request, parent, isMain);
-      if (request === './service' && parent.filename.endsWith('/extension.js')) {
+      if (request === './service' && parent.filename.endsWith('/service-controller.js')) {
         return { ...actual, runCli: async (settings, args) => {
           calls.push('cli');
           assert.equal(settings.executable, '/local/bin/cluster-watcher');

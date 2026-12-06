@@ -25,6 +25,14 @@ test('browser embeds the actual VS Code documents with a scoped message bridge',
   assert.throws(() => frameDocument(status, 'unknown'), /missing its script nonce/);
 });
 
+test('desktop frames share the parent CSP nonce without allowing arbitrary inline scripts', () => {
+  const nonce = '1234567890abcdef1234567890abcdef';
+  const html = frameDocument(renderJobs({ jobs: [] }), 'jobs', {}, nonce);
+  assert.equal((html.match(new RegExp(`<script nonce="${nonce}">`, 'g')) || []).length, 2);
+  assert.match(html, new RegExp(`script-src 'nonce-${nonce}'`));
+  assert.throws(() => frameDocument(renderJobs({ jobs: [] }), 'jobs', {}, 'unsafe'), /Invalid parent/);
+});
+
 test('browser skips unchanged ETag responses without rebuilding either view', async () => {
   const calls = [];
   const unchanged = await pollJson('/api/v1/jobs', '"old"', async (_path, options) => {

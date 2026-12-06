@@ -1,0 +1,38 @@
+name: Desktop application
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Test real Electron window against a simulated service
+        run: xvfb-run -a node_modules/.bin/electron --no-sandbox test/smoke.cjs
+      - run: npm run package:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cluster-watcher-desktop-linux
+          path: |
+            desktop/dist/*.deb
+            desktop/dist/*.AppImage
+          if-no-files-found: error
