@@ -51,6 +51,7 @@ async function assertDashboardLayout(contents) {
         for (const fontSize of ['13px', '20px']) {
           const previousSize = doc.body.style.fontSize;
           doc.body.style.fontSize = fontSize;
+          let wideTextSize;
           for (const width of [320, 240, 180, 140]) {
             frame.style.width = width + 'px';
             await settle();
@@ -58,6 +59,17 @@ async function assertDashboardLayout(contents) {
             const buttons = [...card.querySelectorAll('.actions > *')];
             const first = buttons[0].getBoundingClientRect();
             const center = first.top + first.height / 2;
+            const textButton = card.querySelector('.actions > .secondary');
+            const textSize = parseFloat(frame.contentWindow.getComputedStyle(textButton).fontSize);
+            if (width === 320) {
+              wideTextSize = textSize;
+              check(textSize >= 11 && textButton.getBoundingClientRect().height >= 21,
+                'Roomy cards should have larger text and button padding');
+              check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 14,
+                'Roomy cards should have a larger archive icon');
+            } else if (width === 140) {
+              check(textSize < wideTextSize, 'Buttons must shrink with narrow cards');
+            }
             for (const button of buttons) {
               const box = button.getBoundingClientRect();
               check(box.left >= bounds.left && box.right <= bounds.right,
