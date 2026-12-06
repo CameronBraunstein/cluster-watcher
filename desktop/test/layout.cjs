@@ -57,7 +57,7 @@ async function assertDashboardLayout(contents) {
           const previousSize = doc.body.style.fontSize;
           doc.body.style.fontSize = fontSize;
           let wideTextSize;
-          for (const width of [320, 240, 180, 140]) {
+          for (const width of [480, 320, 280, 240, 200, 180, 160, 140]) {
             frame.style.width = width + 'px';
             await settle();
             const bounds = card.getBoundingClientRect();
@@ -66,17 +66,19 @@ async function assertDashboardLayout(contents) {
             const center = first.top + first.height / 2;
             const textButton = card.querySelector('.actions > .secondary');
             const textSize = parseFloat(frame.contentWindow.getComputedStyle(textButton).fontSize);
+            check(textSize >= 8 && textSize <= 11, 'Button text should stay within the even size range');
             const actionGap = parseFloat(frame.contentWindow.getComputedStyle(card.querySelector('.actions')).columnGap);
             if (width === 320) {
               check(actionGap >= 6, 'Roomy cards should leave six pixels between actions');
               wideTextSize = textSize;
-              check(textSize >= 13.2 && textButton.getBoundingClientRect().height >= 25,
+              check(textSize >= 10.9 && textSize <= 11 && textButton.getBoundingClientRect().height >= 23,
                 'Roomy cards should have larger text and button padding');
               check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 16,
                 'Roomy cards should have a larger archive icon');
             } else if (width === 140) {
-              check(actionGap <= 1, 'Narrow cards should reduce action gaps to one pixel');
-              check(textSize >= 7, 'Narrow buttons should retain the readable minimum size');
+              check(actionGap <= 1, 'Narrow cards should reduce action gaps before shrinking text');
+              check(textSize >= 8, 'Narrow buttons should use the larger eight-pixel minimum');
+              check(wideTextSize - textSize <= 3, 'Button text should have a restrained size range');
               check(textSize < wideTextSize, 'Buttons must shrink with narrow cards');
             }
             for (const button of buttons) {
