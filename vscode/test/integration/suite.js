@@ -16,7 +16,7 @@ const EXPECTED_COMMANDS = [
   'clusterWatcher.openDashboard', 'clusterWatcher.loadMoreLog',
   'clusterWatcher.runSetup', 'clusterWatcher.login', 'clusterWatcher.editConfig', 'clusterWatcher.openSettings',
   'clusterWatcher.manageBackend',
-  'clusterWatcher.copyServiceCommand', 'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript', 'clusterWatcher.cancelJob',
+  'clusterWatcher.copyServiceCommand', 'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript', 'clusterWatcher.cancelJob', 'clusterWatcher.holdJob',
   'clusterWatcher.showJobsGroup',
 ];
 

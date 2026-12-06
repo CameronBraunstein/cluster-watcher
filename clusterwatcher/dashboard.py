@@ -522,6 +522,10 @@ def make_handler(store: StatusStore, *, public_status: bool = False):
                 body, content_type, code, response_headers = self._cancel_response(
                     unquote(match.group(1)), unquote(match.group(2))
                 )
+            elif match := re.fullmatch(r"/api/v1/jobs/([^/]+)/([^/]+)/hold", path):
+                body, content_type, code, response_headers = self._hold_response(
+                    unquote(match.group(1)), unquote(match.group(2))
+                )
             elif path == "/api/v1/commands":
                 body, content_type, code, response_headers = self._command_response()
             elif path == "/api/v1/shutdown":
@@ -712,6 +716,33 @@ def make_handler(store: StatusStore, *, public_status: bool = False):
                 return self._json_error(str(exc), 400, headers)
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 return self._json_error(f"Could not cancel job {job_id} on {cluster}: {exc}", 502, headers)
+            return json.dumps(payload).encode(), "application/json; charset=utf-8", 200, headers
+
+        def _hold_response(self, cluster: str, job_id: str) -> tuple[bytes, str, int, dict[str, str]]:
+            """Accept a small JSON hold request; require explicit running-job consent."""
+            headers = {"Cache-Control": "no-store"}
+            if store.job_service is None:
+                return self._json_error("The personal jobs API is disabled; restart with --jobs-api", 404, headers)
+            if self.headers.get_content_type() != "application/json":
+                return self._json_error("Content-Type must be application/json", 415, headers)
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self._json_error("Content-Length must be supplied", 411, headers)
+            if not 1 <= length <= 1024:
+                return self._json_error("request body must be between 1 and 1024 bytes", 413, headers)
+            try:
+                request = json.loads(self.rfile.read(length))
+                if not isinstance(request, dict) or set(request) - {"stop_running"}:
+                    raise ValueError("expected an object containing only stop_running")
+                stop_running = request.get("stop_running", False)
+                if type(stop_running) is not bool:
+                    raise ValueError("stop_running must be a boolean")
+                payload = store.job_service.hold(cluster, job_id, stop_running=stop_running)
+            except (ValueError, UnicodeDecodeError) as exc:
+                return self._json_error(str(exc), 400, headers)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                return self._json_error(f"Could not hold job {job_id} on {cluster}: {exc}", 502, headers)
             return json.dumps(payload).encode(), "application/json; charset=utf-8", 200, headers
 
         def _jobs_response(self, query: dict[str, list[str]]) -> tuple[bytes, str, int, dict[str, str]]:

@@ -13,7 +13,7 @@ function trustedSender(event, webContents) {
 function allowedApi(method, pathname) {
   if (method === 'GET') return /^\/api\/v1\/(service|snapshot|sessions|config|jobs(?:\/[^/]+\/[^/]+\/(?:log|script))?)$/.test(pathname);
   if (method === 'PUT') return pathname === '/api/v1/config';
-  if (method === 'POST') return /^\/api\/v1\/jobs\/[^/]+\/[^/]+\/cancel$/.test(pathname);
+  if (method === 'POST') return /^\/api\/v1\/jobs\/[^/]+\/[^/]+\/(?:cancel|hold)$/.test(pathname);
   return false;
 }
 

@@ -1251,6 +1251,7 @@ return JSON.
 | `GET /api/v1/jobs/{cluster}/{job_id}/log` | `--jobs-api` | Bounded, pageable log tail. |
 | `GET /api/v1/jobs/{cluster}/{job_id}/script` | `--jobs-api` | The job's batch script. |
 | `POST /api/v1/jobs/{cluster}/{job_id}/cancel` | `--jobs-api` | Cancel one of your jobs. |
+| `POST /api/v1/jobs/{cluster}/{job_id}/hold` | `--jobs-api` | Hold one owned Slurm or HTCondor job; JSON `{"stop_running": true}` explicitly permits interrupting a running job. |
 | `POST /api/v1/shutdown` | — | Gracefully stop the local service. Loopback JSON requests only. |
 | `GET /api/v1/sessions` | — | Loopback-only open SSH sessions and their estimated lifetime. |
 | `POST /api/v1/commands` | `--command-api` | Run a command over an existing session. |
@@ -1953,3 +1954,7 @@ Activity Bar and Marketplace icons are dedicated to the public domain under
 CC0-1.0 ([`vscode/media/LICENSE.txt`](vscode/media/LICENSE.txt)).
 
 <sub>Screenshots use invented cluster, partition, and job names.</sub>
+
+### Holding personal jobs
+
+`POST /api/v1/jobs/{cluster}/{job_id}/hold` requires `Content-Type: application/json` and a JSON object of at most 1024 bytes. `stop_running` defaults to `false` and must be a boolean. The server checks current ownership and state before mutation. Slurm uses `hold` for pending jobs and `requeuehold` for running jobs; HTCondor uses an owner-, ID- and state-scoped `condor_hold` constraint. Only individual HTCondor `ClusterId.ProcId` identifiers are accepted. Running jobs require explicit `stop_running: true`; this stops execution, not a checkpoint-preserving pause. Direct SSH jobs are unsupported. The response includes `cluster`, `job_id`, `scheduler` and `hold_requested_at`; scheduler state changes appear on a subsequent refresh. Invalid requests return 400, disabled jobs API 404, non-JSON requests 415, and scheduler/SSH failures 502.

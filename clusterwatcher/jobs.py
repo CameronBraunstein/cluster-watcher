@@ -586,6 +586,23 @@ class JobService:
             "cancelled_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    def hold(self, cluster: str, job_id: str, *, stop_running: bool = False) -> dict[str, object]:
+        """Hold an owned job after checking its live state, then invalidate queries."""
+        from .job_actions import hold_job
+        from .scheduler import detected_scheduler
+
+        validate_job_ids((job_id,))
+        machine = next((item for item in self.machines if item.name == cluster), None)
+        if machine is None:
+            raise ValueError(f"unknown cluster: {cluster}")
+        scheduler = detected_scheduler(machine, self.timeout)
+        hold_job(machine, scheduler, job_id, self.timeout, stop_running=stop_running)
+        with self._lock:
+            self._cache.clear()
+            self._inflight.clear()
+        return {"cluster": cluster, "job_id": job_id, "scheduler": scheduler,
+                "hold_requested_at": datetime.now(timezone.utc).isoformat()}
+
     def batch_script(self, cluster: str, job_id: str) -> dict[str, object]:
         """Return the batch script of one job (see :mod:`clusterwatcher.job_scripts`)."""
         validate_job_ids((job_id,))

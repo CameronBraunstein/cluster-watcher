@@ -7,6 +7,7 @@ const {
 } = require('./renderers');
 const { retainJobsOnFailure } = require('./job-retention');
 const { installFastTooltips } = require('./tooltips');
+const { requestJobHold } = require('./job-actions');
 
 const ARCHIVE_KEY = 'cluster-watcher.archived-jobs.v1';
 const VIEW_STATE_KEY = 'cluster-watcher.shared-ui-state.v1';
@@ -266,10 +267,11 @@ async function startBrowser() {
 
   async function getJson(path) { return (await pollJson(path)).payload; }
 
-  async function postJson(path) {
-    const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    if (!response.ok) throw new Error(`Request failed (${response.status}): ${path}`);
-    return response.json();
+  async function postJson(path, body = {}) {
+    const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Request failed (${response.status}): ${path}`);
+    return payload;
   }
 
   /** Load the exact file selected at service startup into a local editor. */
@@ -400,6 +402,10 @@ async function startBrowser() {
       const path = `/api/v1/jobs/${cluster}/${id}/${log ? `log?stream=${encodeURIComponent(third)}` : 'script'}`;
       const payload = await getJson(path);
       showMessage(`${second} ${log ? `.${third}` : 'script'}`, payload.content || JSON.stringify(payload, null, 2));
+    } else if (name === 'clusterWatcher.holdJob') {
+      if (await requestJobHold({ post: postJson }, (message, detail) => confirm(`${message}\n\n${detail}`), first, second, third, args[3])) {
+        await Promise.all([refreshJobs(), refreshStatus()]);
+      }
     } else if (name === 'clusterWatcher.cancelJob') {
       if (confirm(`End job ${second} on ${first}?`)) {
         await postJson(`/api/v1/jobs/${encodeURIComponent(first)}/${encodeURIComponent(second)}/cancel`);

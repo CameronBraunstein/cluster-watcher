@@ -21,8 +21,18 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cluster-watcher-desktop-smok
 app.setPath('userData', root);
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } catch (_error) { /* Chromium may still hold its temporary profile. */ } });
 const now = new Date().toISOString();
+const holds = [];
 const fixture = http.createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
+  if (request.method === 'POST' && request.url === '/api/v1/jobs/demo/42/hold') {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      holds.push(JSON.parse(body));
+      response.end(JSON.stringify({ job_id: '42', hold_requested_at: now }));
+    });
+    return;
+  }
   const payload = request.url.startsWith('/api/v1/service')
     ? { schema_version: '1.0', pid: 1234, started_at: now, jobs_api_enabled: true }
     : request.url.startsWith('/api/v1/jobs')
@@ -63,6 +73,15 @@ void (async () => {
     assert.equal(rendered, true, 'Shared job and cluster cards did not render');
     await assertDashboardLayout(desktop.window.webContents);
     await assertDashboardTooltips(desktop.window.webContents);
+    await desktop.window.webContents.executeJavaScript(`(() => {
+      window.savedSmokeConfirm = window.confirm;
+      window.confirm = () => true;
+      document.getElementById('jobs-frame').contentDocument.querySelector('.hold-job').click();
+    })()`);
+    const holdDeadline = Date.now() + 5000;
+    while (!holds.length && Date.now() < holdDeadline) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(holds, [{ stop_running: true }], 'Desktop Hold must reach the backend with explicit running consent');
+    await desktop.window.webContents.executeJavaScript('window.confirm = window.savedSmokeConfirm; delete window.savedSmokeConfirm');
     assert.equal(await desktop.window.webContents.executeJavaScript("document.getElementById('jobs-pane').open"), true);
     assert.deepEqual(await desktop.window.webContents.executeJavaScript(`({
       node: typeof require, bridge: typeof window.clusterWatcherDesktop,

@@ -17,12 +17,13 @@ const {
 } = require('./service');
 
 const CONFIGURATION_SECTION = 'clusterWatcher';
+const { requestJobHold } = require('./job-actions');
 let backendManager;
 
 /** The only commands a webview button may ask the extension to run. */
 const WEBVIEW_COMMANDS = new Set([
   'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript',
-  'clusterWatcher.cancelJob',
+  'clusterWatcher.cancelJob', 'clusterWatcher.holdJob',
   'clusterWatcher.startService', 'clusterWatcher.runSetup', 'clusterWatcher.editConfig', 'clusterWatcher.openSettings',
   'clusterWatcher.stopService', 'clusterWatcher.openDashboard', 'clusterWatcher.copyServiceCommand',
   'clusterWatcher.refresh', 'clusterWatcher.login', 'clusterWatcher.manageBackend',
@@ -757,6 +758,20 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.cancelJob', async (cluster, jobId, name) => {
       try { await cancelJob(client, jobsProvider, coordinator, String(cluster), String(jobId), String(name || '')); }
       catch (error) { vscode.window.showErrorMessage(`Could not end job ${jobId}: ${error instanceof Error ? error.message : String(error)}`); }
+    }),
+    vscode.commands.registerCommand('clusterWatcher.holdJob', async (cluster, jobId, name, running) => {
+      try {
+        const accepted = await requestJobHold(client, async (message, detail) => (
+          await vscode.window.showWarningMessage(message, { modal: true, detail }, 'Hold Job')
+        ) === 'Hold Job', String(cluster), String(jobId), String(name || ''), running);
+        if (accepted) {
+          vscode.window.showInformationMessage(`Hold requested for job ${jobId} on ${cluster}.`);
+          void coordinator.refreshJobs();
+          void coordinator.refreshStatus();
+        }
+      } catch (error) {
+        vscode.window.showErrorMessage(`Could not hold job ${jobId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }),
     vscode.commands.registerCommand('clusterWatcher.openLog', async (cluster, jobId, stream) => {
       try { await logProvider.open(String(cluster), String(jobId), String(stream)); }

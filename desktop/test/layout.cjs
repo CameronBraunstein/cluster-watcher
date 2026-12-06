@@ -24,6 +24,11 @@ async function assertDashboardLayout(contents) {
       const originalWidth = frame.style.width;
       frame.style.width = '600px';
       await settle();
+      if (frameId === 'jobs-frame') {
+        const label = group.querySelector(':scope > summary').getBoundingClientRect();
+        const gap = card.getBoundingClientRect().top - label.bottom;
+        check(gap >= 6 && gap <= 7, 'Job section labels should have a six-pixel gap before their cards');
+      }
       check(Math.abs(card.getBoundingClientRect().top - clone.getBoundingClientRect().top) < 1,
         frameId + ': cards should share a row at wider widths');
       if (frameId === 'jobs-frame') {
@@ -93,6 +98,10 @@ async function assertDashboardLayout(contents) {
           === 'rgb(58, 61, 65)', 'Log/script buttons should remain neutral gray');
         check(frame.contentWindow.getComputedStyle(card.querySelector('.end-job')).backgroundColor
           === 'rgb(90, 29, 29)', 'End should retain its dark red background');
+        const hold = card.querySelector('.hold-job');
+        check(hold.nextElementSibling.classList.contains('end-job'), 'Hold must be immediately before End');
+        check(frame.contentWindow.getComputedStyle(hold).backgroundColor
+          === 'rgb(166, 139, 67)', 'Hold should be muted yellow');
         check(frame.contentWindow.getComputedStyle(card.querySelector('.archive-action')).backgroundColor
           === 'rgb(54, 93, 145)', 'Archive should retain its muted blue background');
         check(frame.contentWindow.getComputedStyle(card.querySelector('.job-id')).backgroundColor

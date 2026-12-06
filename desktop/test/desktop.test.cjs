@@ -46,6 +46,8 @@ test('native privileges are restricted to the bundled top-level document', () =>
 });
 
 test('API proxy forwards only dashboard operations and drops browser authority headers', async () => {
+  assert.equal(allowedApi('POST', '/api/v1/jobs/a/1.2/hold'), true);
+  assert.equal(allowedApi('GET', '/api/v1/jobs/a/1.2/hold'), false);
   for (const [method, route] of [['POST', '/api/v1/commands'], ['POST', '/api/v1/shutdown'], ['PUT', '/etc/passwd'], ['GET', '/api/v1/jobs/a/b/cancel']]) {
     assert.equal(allowedApi(method, route), false);
   }

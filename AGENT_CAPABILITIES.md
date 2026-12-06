@@ -21,6 +21,7 @@ interactive MFA is required.
 | Read stdout or stderr | `GET /api/v1/jobs/{cluster}/{job_id}/log` | `--jobs-api`; resolvable or allowed path | No |
 | Read a submitted script or current Condor submit file | `GET /api/v1/jobs/{cluster}/{job_id}/script` | `--jobs-api`; controller copy or readable file | No |
 | Cancel one personal job | `POST /api/v1/jobs/{cluster}/{job_id}/cancel` | `--jobs-api` and explicit user approval | **Yes** |
+| Hold one personal Slurm/HTCondor job | `POST /api/v1/jobs/{cluster}/{job_id}/hold` | `--jobs-api` and explicit user approval; stopping running execution additionally requires JSON `{"stop_running": true}` | **Yes** |
 | Inspect reusable SSH sessions | `cluster-watcher sessions --json` | Local configuration | No |
 | Inspect sessions over HTTP | `GET /api/v1/sessions` | Loopback client | No |
 | Run a non-interactive remote command | `cluster-watcher exec` or `POST /api/v1/commands` | Existing SSH master; HTTP also needs `--command-api` | Potentially **yes** |
