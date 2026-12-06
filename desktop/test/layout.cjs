@@ -70,14 +70,18 @@ async function assertDashboardLayout(contents) {
           }
           doc.body.style.fontSize = previousSize;
         }
-        // Some VS Code themes omit secondary colors; primary fallback must stay visible.
+        // Preserve the familiar job-control palette even when theme colors are missing.
         const theme = doc.createElement('style');
         theme.textContent = ':root{--vscode-button-background:initial!important;--vscode-button-secondaryBackground:initial!important}';
         doc.head.append(theme);
         check(frame.contentWindow.getComputedStyle(card.querySelector('.actions > .secondary')).backgroundColor
-          === 'rgb(14, 99, 156)', 'Missing theme colors should fall back to blue');
+          === 'rgb(58, 61, 65)', 'Log/script buttons should remain neutral gray');
         check(frame.contentWindow.getComputedStyle(card.querySelector('.end-job')).backgroundColor
-          === 'rgb(161, 38, 45)', 'End should retain its distinct red background');
+          === 'rgb(90, 29, 29)', 'End should retain its dark red background');
+        check(frame.contentWindow.getComputedStyle(card.querySelector('.archive-action')).backgroundColor
+          === 'rgb(54, 93, 145)', 'Archive should retain its muted blue background');
+        check(frame.contentWindow.getComputedStyle(card.querySelector('.job-id')).backgroundColor
+          === 'rgb(77, 77, 77)', 'Job ID should remain neutral gray');
         theme.remove();
         card.open = false;
       }
