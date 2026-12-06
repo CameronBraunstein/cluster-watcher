@@ -1274,7 +1274,7 @@ test('expanded card moves the running deadline down and keeps details and action
   assert.match(html, /<span class="muted progress-label" title="[^"]+ \/ 1h">[^<]+ \/ 1h<\/span>/);
   assert.match(html, /\.times dt\{color:var\(--vscode-descriptionForeground\);white-space:nowrap\}/);
   assert.match(html, /\.times dd\{margin:0;min-width:0;white-space:normal;text-align:right\}/);
-  assert.match(html, /\.actions\{display:flex;flex-wrap:wrap;/);
+  assert.match(html, /\.actions\{display:flex;flex-wrap:nowrap;/);
   assert.match(html, /title="Archive job" aria-label="Archive job"><svg class="action-icon"/);
   assert.match(html, /title="Open \.err log" aria-label="Open \.err log">\.err<\/button>/);
   assert.match(html, /title="Open \.out log" aria-label="Open \.out log">\.out<\/button>/);

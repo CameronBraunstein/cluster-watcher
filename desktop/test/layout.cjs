@@ -47,12 +47,38 @@ async function assertDashboardLayout(contents) {
       check(clone.getBoundingClientRect().top >= card.getBoundingClientRect().bottom,
         frameId + ': narrow cards must stack');
       if (frameId === 'jobs-frame') {
-        const bounds = card.getBoundingClientRect();
-        for (const button of card.querySelectorAll('.actions > *')) {
-          const box = button.getBoundingClientRect();
-          check(box.left >= bounds.left && box.right <= bounds.right,
-            'Job action overflows a narrow card: ' + button.textContent);
+        // Check the whole action row, including End, at normal and large text sizes.
+        for (const fontSize of ['13px', '20px']) {
+          const previousSize = doc.body.style.fontSize;
+          doc.body.style.fontSize = fontSize;
+          for (const width of [320, 240, 180, 140]) {
+            frame.style.width = width + 'px';
+            await settle();
+            const bounds = card.getBoundingClientRect();
+            const buttons = [...card.querySelectorAll('.actions > *')];
+            const first = buttons[0].getBoundingClientRect();
+            const center = first.top + first.height / 2;
+            for (const button of buttons) {
+              const box = button.getBoundingClientRect();
+              check(box.left >= bounds.left && box.right <= bounds.right,
+                'Job action overflows a narrow card: ' + button.textContent);
+              check(Math.abs(box.top + box.height / 2 - center) < 1, 'Job actions must remain on the same row');
+              const color = frame.contentWindow.getComputedStyle(button).backgroundColor;
+              check(color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent',
+                'Job actions must have a visible background');
+            }
+          }
+          doc.body.style.fontSize = previousSize;
         }
+        // Some VS Code themes omit secondary colors; primary fallback must stay visible.
+        const theme = doc.createElement('style');
+        theme.textContent = ':root{--vscode-button-background:initial!important;--vscode-button-secondaryBackground:initial!important}';
+        doc.head.append(theme);
+        check(frame.contentWindow.getComputedStyle(card.querySelector('.actions > .secondary')).backgroundColor
+          === 'rgb(14, 99, 156)', 'Missing theme colors should fall back to blue');
+        check(frame.contentWindow.getComputedStyle(card.querySelector('.end-job')).backgroundColor
+          === 'rgb(161, 38, 45)', 'End should retain its distinct red background');
+        theme.remove();
         card.open = false;
       }
       clone.remove();
