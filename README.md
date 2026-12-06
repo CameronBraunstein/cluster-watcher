@@ -94,6 +94,10 @@ npm ci
 npm start
 ```
 
+If `npm` reports `EBADENGINE`, check `node --version`: Node 18 and 20 cannot build this desktop app. The desktop directory enforces the supported engine version instead of continuing with an incompatible toolchain. If you already use `nvm`, run `nvm install` and `nvm use` inside `desktop` (its `.nvmrc` selects Node 22), then rerun `npm ci`. Alternatively, without replacing your system Node, use `npx --yes --package=node@22 --package=npm@10 npm ci` and `npx --yes --package=node@22 --package=npm@10 npm run package:linux` inside `desktop`.
+
+Do not run `npm audit fix --force` as an installation step: it currently proposes downgrading `electron-builder` across major versions. The committed lockfile pins a patched `tar` through an override, checked with archive regression tests and the Linux package build. At the latest check, 11 moderate findings remain in the packaging dependency tree (`glob`/`minimatch` and their dependents); they need a coordinated upstream/toolchain update. These are build-time dependencies, but that does not make their advisories irrelevant. Use `npm audit` to inspect current findings; security updates should be tested and committed with the lockfile rather than applied independently by each installer.
+
 The application attaches to `http://127.0.0.1:8080/` by default. Turn on **local server** to start a persistent tmux service and log in using the normal password/OTP dialogs. Stopping the service cancels pending login prompts. Closing the application leaves the tmux service and established SSH masters running. Reopening attaches to that service; it does not start a duplicate.
 
 The **Application** menu can choose a local backend executable, select `clusters.toml`, create a configuration from the example, reload configuration, or change the loopback server address. The backend's default config path is used until you select a file. You can also create your config with `cluster-watcher init`. **configure clusters** opens the shared TOML editor when connected, or the local file in your system editor while offline. After editing externally, use **Application → Reload configuration**; restart a running backend to apply changes to its monitored clusters.
@@ -110,12 +114,22 @@ npm ci
 npm run package:linux
 ```
 
-This writes a `.deb` and an `.AppImage` to `desktop/dist/`. The build packages the frontend; it does not publish or install anything. On Debian/Ubuntu, install the `.deb` to register the application and icon:
+This writes a `.deb` and an `.AppImage` to `desktop/dist/` **on the machine where you ran the build**. These generated files are ignored by Git: cloning or pulling the repository on another machine does not download the installers. The build does not publish or install anything. On Debian/Ubuntu, install the `.deb` to register the application and icon:
 
 ```bash
 # From the repository root, for an x86-64 build:
 sudo apt install ./desktop/dist/cluster-watcher-desktop-*-linux-amd64.deb
 ```
+
+To install on another machine, either build there with the commands above or copy the generated `.deb` there first. For example, run the following on the destination machine, substituting your build host and checkout path:
+
+```bash
+scp USER@BUILD_HOST:/absolute/path/to/cluster_watcher/desktop/dist/cluster-watcher-desktop-0.2.4-linux-amd64.deb .
+dpkg-deb --field ./cluster-watcher-desktop-0.2.4-linux-amd64.deb Package Version Architecture
+sudo apt install "$PWD/cluster-watcher-desktop-0.2.4-linux-amd64.deb"
+```
+
+If `apt` reports **Unsupported file … given on commandline**, first use `ls -l` on that exact path. A missing installer or an incorrect working directory can cause this message. The package above is for x86-64/amd64 machines; build for your destination architecture when it differs.
 
 Open **Cluster Watcher** from the applications menu, then use your desktop's **Pin** or **Add to Favorites** action. The `.deb` supplies the desktop entry and icon. The portable AppImage can be launched directly after `chmod +x`; menu registration for an AppImage depends on your desktop's AppImage integration. Uninstall the Debian package with `sudo apt remove cluster-watcher-desktop`; the backend and personal configuration are separate. Desktop packages are currently unsigned development builds, not automatically published releases.
 
