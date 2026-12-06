@@ -4,6 +4,8 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+## 0.2.5 - 2026-12-06
+
 - Connect through configured SSH tunnels to a remote Cluster Watcher service,
   reusing or starting that service and switching dashboard endpoints with a toggle.
 - Share the VS Code dashboard with the browser and a new Electron desktop app.

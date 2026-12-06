@@ -124,9 +124,9 @@ sudo apt install ./desktop/dist/cluster-watcher-desktop-*-linux-amd64.deb
 To install on another machine, either build there with the commands above or copy the generated `.deb` there first. For example, run the following on the destination machine, substituting your build host and checkout path:
 
 ```bash
-scp USER@BUILD_HOST:/absolute/path/to/cluster_watcher/desktop/dist/cluster-watcher-desktop-0.2.4-linux-amd64.deb .
-dpkg-deb --field ./cluster-watcher-desktop-0.2.4-linux-amd64.deb Package Version Architecture
-sudo apt install "$PWD/cluster-watcher-desktop-0.2.4-linux-amd64.deb"
+scp USER@BUILD_HOST:/absolute/path/to/cluster_watcher/desktop/dist/cluster-watcher-desktop-0.2.5-linux-amd64.deb .
+dpkg-deb --field ./cluster-watcher-desktop-0.2.5-linux-amd64.deb Package Version Architecture
+sudo apt install "$PWD/cluster-watcher-desktop-0.2.5-linux-amd64.deb"
 ```
 
 If `apt` reports **Unsupported file … given on commandline**, first use `ls -l` on that exact path. A missing installer or an incorrect working directory can cause this message. The package above is for x86-64/amd64 machines; build for your destination architecture when it differs.
@@ -244,7 +244,7 @@ cluster-watcher status atlas     # one configured cluster
 cluster-watcher sessions         # reusable SSH-session state
 ```
 
-`cluster-watcher -v` (or `--version`) works without a `clusters.toml` file. A release installation prints only its number, such as `0.2.4`. A binary installed with `install.sh --from-source` prints, for example, `0.2.4 (development source build)`; running Python directly from the checkout says `development checkout`. A standalone binary without installer metadata says its origin is unknown. Reinstall an older binary to add this flag; the previous binaries cannot report a version retroactively.
+`cluster-watcher -v` (or `--version`) works without a `clusters.toml` file. A release installation prints only its number, such as `0.2.5`. A binary installed with `install.sh --from-source` prints, for example, `0.2.5 (development source build)`; running Python directly from the checkout says `development checkout`. A standalone binary without installer metadata says its origin is unknown. Reinstall an older binary to add this flag; the previous binaries cannot report a version retroactively.
 
 The live boards use the terminal's alternate screen: old frames are replaced, scroll keys navigate the board, and `q` exits. Redirected output stays plain. `jobs` groups active jobs by cluster and submission time; `status` shows one table per cluster, followed by free-node and mapped fair-share lines for each partition.
 
