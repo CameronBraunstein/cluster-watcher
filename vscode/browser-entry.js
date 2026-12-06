@@ -6,6 +6,7 @@ const {
   jobKey, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus, renderWelcome,
 } = require('./renderers');
 const { retainJobsOnFailure } = require('./job-retention');
+const { installFastTooltips } = require('./tooltips');
 
 const ARCHIVE_KEY = 'cluster-watcher.archived-jobs.v1';
 const VIEW_STATE_KEY = 'cluster-watcher.shared-ui-state.v1';
@@ -120,6 +121,7 @@ async function pollJson(path, etag, fetcher = globalThis.fetch) {
 
 /** Start independent polling of the existing jobs and status JSON APIs. */
 async function startBrowser() {
+  installFastTooltips(document);
   const frames = {
     jobs: document.getElementById('jobs-frame'),
     status: document.getElementById('status-frame'),

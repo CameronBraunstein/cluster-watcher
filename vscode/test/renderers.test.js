@@ -230,7 +230,8 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /data-availability="2 idle, 3 full, 1 reserved, 1 down"/);
   assert.match(html, /data-fast-tooltip="2 idle, 3 full, 1 reserved, 1 down"/);
   assert.match(html, /const FAST_HOVER_DELAY_MS = 100/);
-  assert.match(html, /querySelectorAll\('\[data-fast-tooltip\]'\)/);
+  assert.match(html, /document\.addEventListener\('mouseover'/);
+  assert.match(html, /attributeFilter: \['title'\]/);
   assert.doesNotMatch(html, /0 mixed/);
   assert.doesNotMatch(html, /<table/);
   assert.match(html, /<details class="cluster-group" data-disclosure-key="cluster:cluster_0" open><summary><span class="cluster-summary"><span class="cluster-summary-main cluster-summary-with-bar"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span><span class="cluster-job-track" role="group" aria-label="3 running, 1 pending, 0 depending, 0 failed dependency"/);
@@ -864,9 +865,10 @@ test('collapsed title hover shows the full name and only expanded details contai
   assert.match(cardSummary, /<span class="card-summary-progress"><span class="job-progress"[^>]*>.*?<\/span><\/span><\/summary>$/s);
   assert.match(html, /\.name\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap;/);
   assert.match(html, /\.card\[open\] \.name\{white-space:normal;overflow-wrap:anywhere\}/);
-  assert.match(html, /\.card:not\(\[open\]\) \.card-summary-title\[data-full-name\]:hover::after\{visibility:visible;opacity:1\}/);
+  assert.match(html, /return target\.closest\('\.card'\)\?\.open \? '' : target\.dataset\.fullName/);
   assert.doesNotMatch(html, /summary\[data-full-name\]/);
-  assert.match(html, /\.card-summary-title\[data-full-name\]::after\{outline:1px solid #fff\}/);
+  assert.match(html, /\.fast-tooltip\{[^}]*outline:1px solid #fff/);
+  assert.doesNotMatch(html, /data-full-name\]::after/);
   assert.match(html, /\.card-summary-progress>\*\{flex:1 1 auto;min-width:0\}/);
   assert.doesNotMatch(cardSummary, /<summary[^>]* title=/);
   assert.match(html, /<div class="muted card-meta"><span class="badge job-id" role="button" tabindex="0" data-copy="2000068_123"[^>]*>2000068_123<\/span><span class="meta-field meta-cluster"><button class="job-cluster-link"[^>]*>cluster_0<\/button><\/span><span class="meta-field meta-partition" data-separator="\/">no partition<\/span><span class="meta-field meta-nodes" data-separator="·">0 node<\/span><span class="meta-field meta-accelerators" data-separator="·"><span class="job-gpu-count"[^>]*>0 GPU<\/span><\/span><span class="meta-field meta-cpus" data-separator="·">0 CPU<\/span><\/div>/);
