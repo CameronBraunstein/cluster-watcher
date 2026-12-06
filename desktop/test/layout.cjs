@@ -65,9 +65,9 @@ async function assertDashboardLayout(contents) {
             if (width === 320) {
               check(actionGap >= 6, 'Roomy cards should leave six pixels between actions');
               wideTextSize = textSize;
-              check(textSize >= 11 && textButton.getBoundingClientRect().height >= 21,
+              check(textSize >= 12.2 && textButton.getBoundingClientRect().height >= 25,
                 'Roomy cards should have larger text and button padding');
-              check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 14,
+              check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 16,
                 'Roomy cards should have a larger archive icon');
             } else if (width === 140) {
               check(actionGap <= 1, 'Narrow cards should reduce action gaps to one pixel');
