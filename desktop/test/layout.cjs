@@ -83,6 +83,8 @@ async function assertDashboardLayout(contents) {
               check(box.left >= bounds.left && box.right <= bounds.right,
                 'Job action overflows a narrow card: ' + button.textContent);
               check(Math.abs(box.top + box.height / 2 - center) < 1, 'Job actions must remain on the same row');
+              check(button.scrollWidth <= button.clientWidth + 1,
+                'Job action label should fit without ellipsis: ' + button.textContent + ' at ' + width + 'px');
               const color = frame.contentWindow.getComputedStyle(button).backgroundColor;
               check(color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent',
                 'Job actions must have a visible background');
