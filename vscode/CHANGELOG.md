@@ -4,6 +4,27 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+- Connect through configured SSH tunnels to a remote Cluster Watcher service,
+  reusing or starting that service and switching dashboard endpoints with a toggle.
+- Share the VS Code dashboard with the browser and a new Electron desktop app.
+  Add local Linux desktop packaging, native credential dialogs, and persistent
+  service/session controls; desktop installers are built separately from the VSIX.
+- Put full-width Cluster Status above My Jobs in the browser and desktop. Use
+  responsive job and partition grids, preserve independent card heights, and
+  keep compact action buttons on one row across narrow layouts.
+- Add a muted-yellow Hold action for running, pending and depending Slurm and
+  HTCondor jobs, with confirmation before stopping execution and live ownership
+  and state checks to protect jobs that started after the last refresh.
+- Standardize dashboard hover descriptions on a 100 ms delay, including job
+  cards and newly added controls. Match navigation highlights to card toggles,
+  restore familiar button colors, and wrap long tunnel names.
+- Edit cluster configuration in the browser, retain jobs through connection
+  failures, and improve service startup, executable discovery and login cancellation.
+- Report installed versions with `-v`, distinguish development builds, and allow
+  compatible source-built backends to work with released extensions.
+- Require a supported Node version for desktop builds and update the packaging
+  archive dependency to address its reported high-severity vulnerabilities.
+
 ## 0.2.4 - 2026-12-03
 
 - Monitor HTCondor pools and jobs alongside Slurm in the terminal, browser,
