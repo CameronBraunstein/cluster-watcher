@@ -1,0 +1,66 @@
+'use strict';
+
+/** Check responsive shared-dashboard geometry in an actual Electron renderer. */
+async function assertDashboardLayout(contents) {
+  await contents.executeJavaScript(`(async () => {
+    const check = (condition, message) => { if (!condition) throw new Error(message); };
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const status = document.getElementById('status-pane').getBoundingClientRect();
+    const jobs = document.getElementById('jobs-pane').getBoundingClientRect();
+    check(status.bottom <= jobs.top && Math.abs(status.width - jobs.width) < 1,
+      'Cluster Status must be full-width above My Jobs');
+    for (const [frameId, gridSelector] of [['jobs-frame', '.job-card-grid'], ['status-frame', '.partition-card-grid']]) {
+      const frame = document.getElementById(frameId);
+      const doc = frame.contentDocument;
+      const group = doc.querySelector(gridSelector).closest('details');
+      const wasOpen = group.open;
+      group.open = true;
+      const grid = doc.querySelector(gridSelector);
+      const card = grid.querySelector('.card');
+      const clone = card.cloneNode(true);
+      clone.removeAttribute('data-job-ref');
+      clone.removeAttribute('data-disclosure-key');
+      grid.append(clone);
+      const originalWidth = frame.style.width;
+      frame.style.width = '600px';
+      await settle();
+      check(Math.abs(card.getBoundingClientRect().top - clone.getBoundingClientRect().top) < 1,
+        frameId + ': cards should share a row at wider widths');
+      if (frameId === 'jobs-frame') {
+        const height = clone.getBoundingClientRect().height;
+        card.open = true;
+        await settle();
+        check(Math.abs(clone.getBoundingClientRect().height - height) < 1,
+          'Opening a card must not stretch its neighbor');
+        clone.classList.add('flash');
+        const jumpAnimation = frame.contentWindow.getComputedStyle(clone);
+        const jumpDuration = jumpAnimation.animationDuration;
+        const jumpName = jumpAnimation.animationName;
+        clone.classList.remove('flash');
+        clone.classList.add('layout-flash');
+        const toggleAnimation = frame.contentWindow.getComputedStyle(clone);
+        check(jumpDuration === '0.9s' && toggleAnimation.animationDuration === jumpDuration
+          && toggleAnimation.animationName === jumpName, 'Navigation and disclosure highlights must match');
+      }
+      frame.style.width = '180px';
+      await settle();
+      check(clone.getBoundingClientRect().top >= card.getBoundingClientRect().bottom,
+        frameId + ': narrow cards must stack');
+      if (frameId === 'jobs-frame') {
+        const bounds = card.getBoundingClientRect();
+        for (const button of card.querySelectorAll('.actions > *')) {
+          const box = button.getBoundingClientRect();
+          check(box.left >= bounds.left && box.right <= bounds.right,
+            'Job action overflows a narrow card: ' + button.textContent);
+        }
+        card.open = false;
+      }
+      clone.remove();
+      frame.style.width = originalWidth;
+      group.open = wasOpen;
+      await settle();
+    }
+  })()`);
+}
+
+module.exports = { assertDashboardLayout };

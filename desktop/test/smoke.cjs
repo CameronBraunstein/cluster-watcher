@@ -11,6 +11,7 @@ const { execFileSync } = require('node:child_process');
 const { app } = require('electron');
 const { createDesktop, registerScheme } = require('../build/main.cjs');
 const { CancellationTokenSource } = require('../ui.cjs');
+const { assertDashboardLayout } = require('./layout.cjs');
 registerScheme();
 app.setName('Cluster Watcher');
 app.setDesktopName('org.clusterwatcher.Desktop.desktop');
@@ -59,6 +60,7 @@ void (async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     assert.equal(rendered, true, 'Shared job and cluster cards did not render');
+    await assertDashboardLayout(desktop.window.webContents);
     assert.equal(await desktop.window.webContents.executeJavaScript("document.getElementById('jobs-pane').open"), true);
     assert.deepEqual(await desktop.window.webContents.executeJavaScript(`({
       node: typeof require, bridge: typeof window.clusterWatcherDesktop,

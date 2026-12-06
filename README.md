@@ -57,7 +57,7 @@ Do not put passwords or one-time codes in the TOML file. Cluster Watcher uses SS
 | View | Start it | Best for |
 | --- | --- | --- |
 | VS Code | Install the Cluster Watcher extension, open its Activity Bar view, and turn on the service. | Jobs, logs, partition cards, and SSH sessions alongside your code. |
-| Browser | `cluster-watcher serve --jobs-api` | The same compact job and cluster cards as the VS Code sidebar, with Cluster Status on the left. |
+| Browser | `cluster-watcher serve --jobs-api` | The same compact job and cluster cards as the VS Code sidebar, with full-width Cluster Status above My Jobs. |
 | Desktop | Open **Cluster Watcher** from your application menu after installing the desktop package. | The shared dashboard in its own pinnable window, with local service, SSH login, and tunnel controls. |
 | Terminal | `cluster-watcher jobs` and `cluster-watcher status` | Fast readouts, including from an SSH terminal. |
 
@@ -192,13 +192,13 @@ If a cluster disconnects, My Jobs keeps its last known cards and places a yellow
 
 The browser and VS Code use the same job-card renderer, including collapsible groups and cards, archive and restore controls, progress bars, and cluster links. Browser log and script buttons open a dialog; VS Code opens editor tabs. The browser archive remains in that browser's local storage, while VS Code keeps its archive in VS Code state. These archives do not synchronize.
 
-My Jobs cards form a responsive grid: a narrow sidebar shows one card per row, while wider views fit more cards across. The state groups retain their sorting and collapse independently.
+My Jobs and partition cards use the same responsive grid: narrow views show one card per row, while wider views fit more cards across. Opening a job card keeps neighboring cards at their own height. Job action buttons wrap onto additional lines when space is tight, keeping logs, scripts, Archive and End accessible without horizontal overflow. The state groups retain their sorting and collapse independently. In the browser and desktop application, Cluster Status always spans the full width above My Jobs.
 
 The browser uses the VS Code dark sidebar colors. Its sections grow or shrink with their contents, and the page scrolls normally. It polls every 15 seconds but skips rebuilding a section when its data is unchanged. If a cluster disconnects, its last known job cards remain visible with a warning until a fresh response arrives. Failed and cancelled jobs come from the personal jobs API's recent-history window (the preceding 24 hours by default); archived jobs remain in the browser archive after they leave that window.
 
 ### Cluster and partition status
 
-Each cluster has a thin job bar, ordered left to right: **light gray** for Failed Dependency, **yellow** for Held Jobs, **dark maroon** for Depending, **red** for Pending, and **blue** for Running. Held jobs do not contribute to the runnable pending or depending segments. The gray segment counts jobs whose dependencies Slurm reports as impossible. Each visible color stays at least 5 pixels wide, even for a very small share. All colors fill the same 6-pixel track height, with native button styling disabled to keep their edges aligned. Click any segment in VS Code or the browser to jump to that cluster's jobs in the corresponding group; all matching cards briefly receive a blue outline. Slurm partitions and HTCondor's GPU-model display groups then show:
+Each cluster has a thin job bar, ordered left to right: **light gray** for Failed Dependency, **yellow** for Held Jobs, **dark maroon** for Depending, **red** for Pending, and **blue** for Running. Held jobs do not contribute to the runnable pending or depending segments. The gray segment counts jobs whose dependencies Slurm reports as impossible. Each visible color stays at least 5 pixels wide, even for a very small share. All colors fill the same 6-pixel track height, with native button styling disabled to keep their edges aligned. Click any segment in VS Code or the browser to jump to that cluster's jobs in the corresponding group; all matching cards receive the same blue border fade as opening or closing a card (0.9 seconds). Slurm partitions and HTCondor's GPU-model display groups then show:
 
 In the VS Code Cluster Status view, all job bars start after the widest cluster name and stretch across the remaining sidebar width. Only a row with a warning icon shortens its bar on the right to make room for that icon. At the minimum sidebar width, a long name is clipped before the bar is squeezed below its minimum size; hover over it to see the full name. A yellow ⚠ marks a communication or refresh failure that began within the last three minutes; a red **!** means the failure has lasted longer. Hover over either icon for the error and the latest successful update. The last known cluster cards remain visible while the service retries. Once the cluster refreshes successfully, the warning clears.
 

@@ -11,7 +11,7 @@ button{font:inherit;cursor:pointer}
 #refresh-button{padding:4px 9px;border:1px solid #454545;border-radius:4px;background:#3a3d41;color:inherit}
 #service-notice{margin:0 0 8px;color:#cca700}
 #service-notice:empty{display:none}
-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
 main>details{min-width:0;border:1px solid #454545;border-radius:4px;background:#252526}
 main>details>summary{padding:8px 10px;font-size:15px;font-weight:600;cursor:pointer}
 main>details[open]>summary{border-bottom:1px solid #454545}
@@ -30,7 +30,7 @@ iframe{display:block;width:100%;height:150px;border:0;background:#252526}
 #config-actions{display:flex;justify-content:flex-end;gap:8px}
 #config-actions button{padding:5px 12px;border:1px solid #555;border-radius:3px;background:#3a3d41;color:#fff}
 #config-save{background:#0e639c!important}
-@media(max-width:780px){main{grid-template-columns:minmax(0,1fr)}}
+
 </style><script defer src="/assets/sidebar.js"></script></head>
 <body><header><h1>Cluster Watcher</h1><button id="refresh-button" type="button" title="Refresh jobs and cluster status">↻ Refresh</button></header>
 <p id="service-notice" role="status"></p>

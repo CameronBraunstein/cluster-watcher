@@ -323,7 +323,7 @@ test('small cluster job segments remain visible and job cards fit responsive col
     { cluster: 'inf', job_id: '2', name: 'second', state: 'RUNNING' },
     { cluster: 'other', job_id: '3', name: 'third', state: 'RUNNING' },
   ] });
-  assert.match(jobs, /\.job-card-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,230px\),1fr\)\)/);
+  assert.match(jobs, /\.job-card-grid,\.partition-card-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,230px\),1fr\)\)/);
   assert.match(jobs, /<summary>Running \(3\)<\/summary><div class="job-card-grid"><details class="card"/);
   assert.match(jobs, /const clusterCards = \[\.\.\.target\.querySelectorAll\('details\.card\[data-job-ref\]'\)\]\s+\.filter\(\(card\) => card\.dataset\.jobRef\.startsWith\(cluster \+ '\/'\)\)/);
   assert.match(jobs, /clusterCards\.forEach\(\(card\) => card\.classList\.add\('flash'\)\)/);
@@ -1274,7 +1274,7 @@ test('expanded card moves the running deadline down and keeps details and action
   assert.match(html, /<span class="muted progress-label" title="[^"]+ \/ 1h">[^<]+ \/ 1h<\/span>/);
   assert.match(html, /\.times dt\{color:var\(--vscode-descriptionForeground\);white-space:nowrap\}/);
   assert.match(html, /\.times dd\{margin:0;min-width:0;white-space:normal;text-align:right\}/);
-  assert.match(html, /\.actions\{display:flex;flex-wrap:nowrap;/);
+  assert.match(html, /\.actions\{display:flex;flex-wrap:wrap;/);
   assert.match(html, /title="Archive job" aria-label="Archive job"><svg class="action-icon"/);
   assert.match(html, /title="Open \.err log" aria-label="Open \.err log">\.err<\/button>/);
   assert.match(html, /title="Open \.out log" aria-label="Open \.out log">\.out<\/button>/);
