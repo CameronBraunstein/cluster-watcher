@@ -423,6 +423,6 @@ Tests use simulated clusters and do not need your private config or active SSH s
 
 Sidebar styling updates require the updated extension and a reload of the Extension Development Host (or the installed extension window); reinstalling the backend alone does not update the VS Code sidebar. The browser serves its UI from the backend, so a standalone browser deployment needs an updated backend and a server restart.
 
-The VS Code sidebar renderer is shared with the browser. After editing `vscode/renderers.js` or `vscode/browser-entry.js`, rebuild the checked-in browser asset with `cd vscode && npm ci && npm run build:browser`. The extension tests check that this asset matches the source. Normal source installs and standalone builds use the bundled asset and do not require Node.js.
+The VS Code sidebar renderer is shared with the browser. After editing `vscode/renderers.js` or `vscode/browser-entry.js`, rebuild the checked-in browser asset with `cd vscode && npm ci && npm run build:browser`. The extension tests check that this asset matches the source and builds identically from the repository root or the extension directory. Normal source installs and standalone builds use the bundled asset and do not require Node.js.
 
 The [original project icon](vscode/media/LICENSE.txt) is CC0-1.0. Cluster Watcher itself is licensed under [GPL-3.0-or-later](LICENSE).

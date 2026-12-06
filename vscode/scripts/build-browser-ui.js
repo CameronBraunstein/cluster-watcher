@@ -9,6 +9,8 @@ const esbuild = require('esbuild');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'clusterwatcher', 'browser-ui.js');
 const result = esbuild.buildSync({
+  // Keep module paths and generated output identical from npm and repo-root builds.
+  absWorkingDir: root,
   entryPoints: [path.join(root, 'vscode', 'browser-entry.js')],
   outfile: output,
   bundle: true,

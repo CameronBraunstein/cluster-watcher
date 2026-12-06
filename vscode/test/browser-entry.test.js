@@ -2,8 +2,18 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { frameDocument, pollJson, readArchive, scriptJson } = require('../browser-entry');
 const { jobKey, renderJobs, renderStatus } = require('../renderers');
+
+test('checked-in browser bundle is reproducible from root and extension directories', { timeout: 10000 }, () => {
+  const root = path.resolve(__dirname, '../..');
+  const script = path.join(root, 'vscode/scripts/build-browser-ui.js');
+  for (const cwd of [root, path.join(root, 'vscode')]) {
+    execFileSync(process.execPath, [script, '--check'], { cwd, timeout: 5000 });
+  }
+});
 
 test('browser embeds the actual VS Code documents with a scoped message bridge', () => {
   const jobs = renderJobs({ jobs: [{ cluster: 'inf', job_id: '42', name: 'training', state: 'RUNNING' }] });
