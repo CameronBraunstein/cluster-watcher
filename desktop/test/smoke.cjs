@@ -73,6 +73,30 @@ void (async () => {
     assert.equal(rendered, true, 'Shared job and cluster cards did not render');
     await assertDashboardLayout(desktop.window.webContents);
     await assertDashboardTooltips(desktop.window.webContents);
+    const messages = await desktop.window.webContents.executeJavaScript(`(() => {
+      const frame = document.getElementById('jobs-frame');
+      const send = (ref) => window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { source: 'cluster-watcher-browser-frame', view: 'jobs', message: { type: 'missingJob', ref } },
+      }));
+      send('first'); send('second'); send('second');
+      const dialog = document.getElementById('browser-dialog');
+      const result = {
+        open: dialog.open,
+        title: document.getElementById('browser-dialog-title').textContent,
+        body: document.getElementById('browser-dialog-body').textContent,
+      };
+      dialog.close();
+      send('fresh');
+      result.fresh = document.getElementById('browser-dialog-body').textContent;
+      dialog.close();
+      return result;
+    })()`);
+    assert.equal(messages.open, true);
+    assert.equal(messages.title, 'Cluster Watcher — 2 updates');
+    assert.match(messages.body, /Job first is not in My Jobs/);
+    assert.equal(messages.body.match(/Job second/g)?.length, 1);
+    assert.equal(messages.fresh, 'Job fresh is not in My Jobs.');
     await desktop.window.webContents.executeJavaScript(`(() => {
       window.savedSmokeConfirm = window.confirm;
       window.confirm = () => true;

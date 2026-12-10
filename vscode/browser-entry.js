@@ -1,5 +1,7 @@
 'use strict';
 
+const { MessageDialog } = require('./message-dialog');
+
 /** Browser host for the same job and cluster documents used by the VS Code sidebar. */
 
 const {
@@ -145,6 +147,7 @@ async function startBrowser() {
   const dialog = document.getElementById('browser-dialog');
   const dialogTitle = document.getElementById('browser-dialog-title');
   const dialogBody = document.getElementById('browser-dialog-body');
+  const messages = new MessageDialog(dialog, dialogTitle, dialogBody);
   const configDialog = document.getElementById('config-dialog');
   const configText = document.getElementById('config-text');
   const configFeedback = document.getElementById('config-feedback');
@@ -185,9 +188,7 @@ async function startBrowser() {
   }
 
   function showMessage(title, message) {
-    dialogTitle.textContent = title;
-    dialogBody.textContent = message;
-    dialog.showModal();
+    messages.show(title, message);
   }
 
   function setFrame(view, html) {

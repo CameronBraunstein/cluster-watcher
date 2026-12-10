@@ -15,6 +15,35 @@
     }
   };
 
+  // vscode/message-dialog.js
+  var require_message_dialog = __commonJS({
+    "vscode/message-dialog.js"(exports, module) {
+      "use strict";
+      var MessageDialog = class {
+        constructor(dialog, title, body) {
+          Object.assign(this, { dialog, title, body });
+          this.messages = /* @__PURE__ */ new Map();
+          dialog.addEventListener("close", () => {
+            if (!dialog.open) this.messages.clear();
+          });
+        }
+        show(title, message) {
+          if (!this.dialog.open) this.messages.clear();
+          const key = JSON.stringify([String(title), String(message)]);
+          this.messages.set(key, { title: String(title), message: String(message) });
+          const entries = [...this.messages.values()];
+          this.title.textContent = entries.length === 1 ? entries[0].title : `Cluster Watcher \u2014 ${entries.length} updates`;
+          const scrollTop = this.body.scrollTop;
+          this.body.textContent = entries.length === 1 ? entries[0].message : entries.map((entry) => `${entry.title}
+${entry.message}`).join("\n\n");
+          this.body.scrollTop = scrollTop;
+          if (!this.dialog.open) this.dialog.showModal();
+        }
+      };
+      module.exports = { MessageDialog };
+    }
+  });
+
   // vscode/format.js
   var require_format = __commonJS({
     "vscode/format.js"(exports, module) {
@@ -1405,6 +1434,7 @@ Refresh has failed for over 3 minutes.`;
   // vscode/browser-entry.js
   var require_browser_entry = __commonJS({
     "vscode/browser-entry.js"(exports, module) {
+      var { MessageDialog } = require_message_dialog();
       var {
         jobKey,
         renderJobs,
@@ -1547,6 +1577,7 @@ html,body{overflow:hidden}body{background:var(--vscode-sideBar-background)}
         const dialog = document.getElementById("browser-dialog");
         const dialogTitle = document.getElementById("browser-dialog-title");
         const dialogBody = document.getElementById("browser-dialog-body");
+        const messages = new MessageDialog(dialog, dialogTitle, dialogBody);
         const configDialog = document.getElementById("config-dialog");
         const configText = document.getElementById("config-text");
         const configFeedback = document.getElementById("config-feedback");
@@ -1589,9 +1620,7 @@ html,body{overflow:hidden}body{background:var(--vscode-sideBar-background)}
           }));
         }
         function showMessage(title, message) {
-          dialogTitle.textContent = title;
-          dialogBody.textContent = message;
-          dialog.showModal();
+          messages.show(title, message);
         }
         function setFrame(view, html) {
           frames[view].srcdoc = frameDocument(

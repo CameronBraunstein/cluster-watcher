@@ -358,6 +358,11 @@ Two settings control background feedback:
   that was running or pending completes, fails, or is cancelled. The first
   refresh after VS Code starts only records the current state, so old
   completions are not replayed; jobs ended with **End Job** are not reported.
+  Finishes arriving within 500 ms share one native alert with outcome counts.
+  For multiple jobs, **Review Jobs** opens a searchable list with each job's
+  cluster, state, and log choices. Later batches wait until the open alert is
+  dismissed or acted on, so job alerts never stack. Native alerts cannot update
+  their text in place; single-job alerts keep the direct log buttons.
 - `clusterWatcher.statusBar` (default `true`) shows `N running · M pending` in
   the status bar, or a warning-coloured **offline** item when the service is
   unreachable. Its hover uses the correct singular/plural job labels and shows

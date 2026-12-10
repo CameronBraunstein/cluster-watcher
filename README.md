@@ -180,6 +180,18 @@ The extension's SSH connection is noninteractive. Set up an SSH key, agent, or r
 
 ### Your jobs
 
+VS Code batches job-finished notifications arriving within half a second into one
+native alert, summarising how many completed, failed, or were cancelled. **Review
+Jobs** lists every affected job and lets you open its `.out` or `.err`; a single
+job keeps its direct log buttons. Only one job alert is shown at a time: later
+updates wait until you dismiss or act on it, then appear together. VS Code cannot
+edit an existing native alert in place. The `clusterWatcher.notifications`
+setting still supports `all`, `failures`, and `off`.
+
+In the browser and desktop app, messages arriving while the information pop-up
+is open are combined in that same scrollable pop-up. Repeated identical messages
+are shown once, and closing it clears the batch.
+
 **My Jobs** separates Running, Pending, Depending, and Held Jobs. Pending jobs are eligible to wait in the scheduler; Depending jobs await a dependency. Held Jobs contains jobs held by the user, an administrator, or a system policy, between Depending and Completed. Held cards show the scheduler's reason when available and do not show a start estimate. Failed dependencies, completed jobs, failures, and cancellations have their own sections. Active jobs are ordered by cluster, then newest submission time.
 
 In an expanded dependency row, **⏳** means a prerequisite is still outstanding, **✓** means satisfied, and a plain red **✕** means it cannot be satisfied. The icon hover explains the referenced job. An empty cluster job bar says **No jobs running nor queued** on hover.

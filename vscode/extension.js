@@ -6,11 +6,12 @@ const { JobArchive } = require('./archive');
 const { BackendManager } = require('./backend');
 const { BackendClient } = require('./client');
 const { LOG_TAIL_LINES, logDocumentContent, logRequestPath, prependLogPage, virtualLogPath } = require('./logs');
-const { jobTransitions, notificationMessage, shouldNotify, statusSummary } = require('./events');
+const { jobTransitions, shouldNotify, statusSummary } = require('./events');
+const { JobNotificationQueue, showJobNotification } = require('./notifications');
 const { scriptRequestPath, scriptSourceMessage, virtualScriptPath } = require('./scripts');
 const { RefreshCoordinator, RefreshFeedback, refreshResultMessage } = require('./refresh');
 const { TunnelManager } = require('./tunnels');
-const { isFailureGroup, jobRef, localTime, setDateFormat, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus, renderWelcome, stateGroup } = require('./renderers');
+const { jobRef, localTime, setDateFormat, renderJobs, renderJobsApiDisabled, renderLoading, renderStatus, renderWelcome, stateGroup } = require('./renderers');
 const {
   ExecutableValidationError, jobsApiDisabled, cliTerminalOptions, configurationError, resolveConfigPath,
   serviceCommand, validateExecutable,
@@ -465,10 +466,14 @@ class JobMonitor {
     /** Jobs from the latest payload, retained so a 304 check can update the hover timestamp. */
     this.jobs = [];
     this.viewState = 'initial';
+    this.notifications = new JobNotificationQueue(
+      (batch, isCurrent) => showJobNotification(vscode, batch, isCurrent), reportError,
+    );
   }
 
   /** Prevent transitions on one service from being compared with another. */
   resetEndpoint() {
+    this.notifications.reset();
     this.states = null;
     this.jobs = [];
     this.viewState = 'initial';
@@ -482,9 +487,7 @@ class JobMonitor {
     const { states, finished } = jobTransitions(this.states, jobs);
     this.states = states;
     const settings = configuration();
-    for (const transition of finished) {
-      if (shouldNotify(settings.notifications, transition, cancelling)) void this.notify(transition);
-    }
+    this.notifications.add(finished.filter((transition) => shouldNotify(settings.notifications, transition, cancelling)));
     const summary = statusSummary(jobs, refreshedAt);
     this.item.text = summary.text;
     this.item.tooltip = summary.tooltip;
@@ -535,19 +538,8 @@ class JobMonitor {
     else this.item.hide();
   }
 
-  async notify(transition) {
-    const { job, group } = transition;
-    const message = notificationMessage(transition);
-    const show = isFailureGroup(group)
-      ? vscode.window.showWarningMessage
-      : vscode.window.showInformationMessage;
-    const choice = await show(message, 'Open .out', 'Open .err');
-    if (choice) {
-      await vscode.commands.executeCommand('clusterWatcher.openLog', job.cluster, String(job.job_id || job.id), choice === 'Open .out' ? 'out' : 'err');
-    }
-  }
-
   dispose() {
+    this.notifications.dispose();
     this.item.dispose();
   }
 }
@@ -788,6 +780,7 @@ function activate(context) {
       } catch (error) { vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error)); }
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(`${CONFIGURATION_SECTION}.notifications`)) monitor.notifications.reset();
       if (event.affectsConfiguration(`${CONFIGURATION_SECTION}.dateFormat`)) {
         // Unchanged data is answered with 304, so redraw the pages here.
         setDateFormat(configuration().dateFormat);
