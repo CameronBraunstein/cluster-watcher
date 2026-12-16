@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,24 @@ class TunnelProfile:
 
 
 @dataclass(frozen=True)
+class StorageTarget:
+    """One remote filesystem to monitor independently of scheduler polling."""
+
+    path: str
+    metric: str = "filesystem"
+    host: str | None = None
+    refresh_seconds: int = 300
+    timeout_seconds: int = 10
+    name: str | None = None
+    directory_usage: bool | Literal["auto"] = "auto"
+    directory_refresh_seconds: int = 43200
+    directory_timeout_seconds: int = 3600
+    usage_source: Literal["directory", "quota"] = "directory"
+    clusters: tuple[str, ...] = ()
+    collector: str | None = None
+
+
+@dataclass(frozen=True)
 class Machine:
     """Connection settings for one scheduler or direct SSH cluster.
 
@@ -58,6 +77,7 @@ class Machine:
     submission_host: str | None = None
     scheduler: str = "auto"
     direct_hardware: tuple[DirectHostHardware, ...] = ()
+    storage: tuple[StorageTarget, ...] = ()
 
     @property
     def candidate_hosts(self) -> tuple[str, ...]:

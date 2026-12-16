@@ -204,6 +204,122 @@ ${remaining}`);
     }
   });
 
+  // vscode/storage.js
+  var require_storage = __commonJS({
+    "vscode/storage.js"(exports, module) {
+      "use strict";
+      var { escapeHtml } = require_format();
+      var CAPACITY_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+      function capacityUnit(total) {
+        let index = 0;
+        while (total >= 1e3 && index < CAPACITY_UNITS.length - 1) {
+          total /= 1e3;
+          index += 1;
+        }
+        return index;
+      }
+      function formatBytes(value) {
+        if (!Number.isFinite(value) || value < 0) return "Unavailable";
+        const index = capacityUnit(value);
+        return `${(value / 1e3 ** index).toLocaleString(void 0, { maximumFractionDigits: 0 })} ${CAPACITY_UNITS[index]}`;
+      }
+      function occupancyColor(percent) {
+        const green = [22, 163, 74], yellow = [234, 179, 8], red = [220, 38, 38];
+        const [start, end, fraction] = percent <= 75 ? [green, yellow, percent / 75] : [yellow, red, (percent - 75) / 25];
+        const channels = start.map((value, index) => Math.round(value + (end[index] - value) * fraction));
+        return `rgb(${channels.join(",")})`;
+      }
+      function storageRows(rows = []) {
+        return rows.map((row) => {
+          const known = typeof row.used_percent === "number" && Number.isFinite(row.used_percent) && row.used_percent >= 0 && row.used_percent <= 100 && [row.used_bytes, row.available_bytes, row.total_bytes].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0) && row.total_bytes > 0 && row.used_bytes <= row.total_bytes;
+          const name = typeof row.name === "string" ? row.name.trim() : "";
+          let value = known ? formatBytes(row.total_bytes) : row.status === "loading" ? "Loading\u2026" : "Unavailable";
+          const lines = [
+            name,
+            "Filesystem usage",
+            String(row.path || ""),
+            "Shared filesystem capacity; not a project quota or directory size."
+          ];
+          if (row.clusters?.length > 1 && row.collector) lines.push(`Checked via: ${String(row.collector)}`);
+          if (!known) lines.push(row.status === "loading" ? "Loading\u2026" : "Unavailable");
+          if (known) lines.push(
+            `${formatBytes(row.used_bytes)} used; ${formatBytes(row.available_bytes)} available; ${formatBytes(row.total_bytes)} total`,
+            "Utilization excludes space reserved from ordinary users."
+          );
+          if (row.updated_at && Number.isFinite(Date.parse(row.updated_at))) {
+            lines.push(`Latest update: ${new Date(row.updated_at).toLocaleString()}`);
+          }
+          if (row.cached) lines.push(row.stale ? "Cached filesystem reading; awaiting refresh." : "Filesystem reading restored from cache.");
+          else if (row.stale) lines.push("Last known reading; the latest check failed.");
+          if (row.error) lines.push(String(row.error));
+          const directory = row.directory;
+          let directoryLabel = "";
+          if (directory) {
+            const directoryKnown = Number.isFinite(directory.used_bytes) && directory.used_bytes >= 0;
+            if (directory.status === "skipped") {
+              lines.push("Directory scan skipped: this path is a mount root.");
+            } else if (directoryKnown) {
+              lines.push(`Directory disk usage: ${formatBytes(directory.used_bytes)} (allocated blocks, same filesystem only).`);
+              if (!known || directory.used_bytes !== row.used_bytes || directory.stale || row.stale) {
+                if (known) value = `${formatBytes(row.total_bytes)} total \xB7 ${formatBytes(row.used_bytes)} filesystem used`;
+                directoryLabel = `${formatBytes(directory.used_bytes)} directory`;
+              }
+            } else {
+              directoryLabel = directory.status === "loading" ? "Directory loading\u2026" : "Directory unavailable";
+              lines.push(directoryLabel);
+            }
+            if (directory.updated_at && Number.isFinite(Date.parse(directory.updated_at))) {
+              lines.push(`Directory latest update: ${new Date(directory.updated_at).toLocaleString()}`);
+            }
+            if (directory.cached) lines.push(directory.stale ? "Cached directory reading; awaiting refresh." : "Directory reading restored from cache.");
+            else if (directory.stale) lines.push("Directory: last known reading; the latest scan failed.");
+            if (directory.error) lines.push(`Directory: ${String(directory.error)}`);
+          }
+          const quota = row.quota;
+          let quotaLabel = "";
+          if (quota) {
+            if (Number.isFinite(quota.used_bytes) && quota.used_bytes >= 0) {
+              quotaLabel = `${formatBytes(quota.used_bytes)} user usage`;
+              lines.push(
+                `User quota accounting: ${String(quota.username || "")} on ${String(quota.filesystem || "")}.`,
+                "Includes this user\u2019s files across the filesystem, not just this directory.",
+                `${formatBytes(quota.used_bytes)} used; soft limit: ${quota.soft_limit_bytes ? formatBytes(quota.soft_limit_bytes) : "none"}; hard limit: ${quota.hard_limit_bytes ? formatBytes(quota.hard_limit_bytes) : "none"}.`
+              );
+            } else {
+              quotaLabel = quota.status === "loading" ? "User usage loading\u2026" : "User usage unavailable";
+              lines.push(quotaLabel);
+            }
+            if (quota.updated_at && Number.isFinite(Date.parse(quota.updated_at))) {
+              lines.push(`Quota latest update: ${new Date(quota.updated_at).toLocaleString()}`);
+            }
+            if (quota.cached) lines.push(quota.stale ? "Cached quota reading; awaiting refresh." : "Quota reading restored from cache.");
+            else if (quota.stale) lines.push("Quota: last known reading; the latest check failed.");
+            if (quota.error) lines.push(`Quota: ${String(quota.error)}`);
+          }
+          const title = escapeHtml(lines.filter(Boolean).join("\n"));
+          const indicator = known ? `<span class="storage-circle" aria-hidden="true" style="--storage-fill:${row.used_percent}%;--storage-color:${occupancyColor(row.used_percent)}"></span>` : '<span class="storage-circle storage-unknown" aria-hidden="true"></span>';
+          const semantics = known ? `role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${row.used_percent}" aria-valuetext="${title}"` : 'role="group"';
+          const warning = row.error || directory?.error || quota?.error ? '<span class="storage-warning" aria-hidden="true">\u26A0</span>' : "";
+          const nameLabel = name ? `<span class="storage-name">${escapeHtml(name)}</span>` : "";
+          const directoryText = directoryLabel ? `<span class="storage-directory${directory.stale ? " storage-directory-stale" : ""}">\xB7 ${escapeHtml(directoryLabel)}</span>` : "";
+          const quotaText = quotaLabel ? `<span class="storage-quota${quota.stale ? " storage-directory-stale" : ""}">\xB7 ${escapeHtml(quotaLabel)}</span>` : "";
+          return `<span class="storage-row${row.stale ? " storage-stale" : ""}" data-storage="${escapeHtml(row.path)}" tabindex="0" ${semantics} aria-label="${title}" data-fast-tooltip="${title}">${indicator}${nameLabel}<span class="storage-value">${value}</span>${directoryText}${quotaText}${warning}</span>`;
+        }).join("");
+      }
+      var STORAGE_CSS = `
+.cluster-storage{display:grid;gap:4px;margin:3px 0 0 calc(var(--cluster-label-column,46px) + 7px);min-width:0}
+.storage-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:10px;font-weight:400;min-width:0;cursor:help}
+.storage-value,.storage-directory,.storage-quota{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.storage-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.storage-circle{display:block;flex:0 0 14px;width:14px;height:14px;border-radius:50%;background:conic-gradient(from 0deg,var(--storage-color) 0% var(--storage-fill),color-mix(in srgb,var(--vscode-foreground) 18%,transparent) var(--storage-fill) 100%)}
+.storage-unknown{background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--vscode-foreground) 30%,transparent) 3px 5px)}
+.storage-stale .storage-value,.storage-stale .storage-circle,.storage-directory-stale{opacity:.65}
+.storage-warning{color:var(--vscode-editorWarning-foreground,#d9a400);margin-left:3px}.storage-row:focus-visible{outline:2px solid var(--vscode-focusBorder,#007fd4);outline-offset:1px}
+`;
+      module.exports = { storageRows, STORAGE_CSS, formatBytes };
+    }
+  });
+
   // vscode/launchability.js
   var require_launchability = __commonJS({
     "vscode/launchability.js"(exports, module) {
@@ -318,6 +434,7 @@ ${remaining}`);
       var { escapeHtml, formatDuration } = require_format();
       var { sessionDialogEntries } = require_sessions();
       var { installFastTooltips } = require_tooltips();
+      var { storageRows, STORAGE_CSS } = require_storage();
       var {
         DEFAULT_WAIT_THRESHOLDS_MINUTES,
         launchabilityStrip,
@@ -575,6 +692,7 @@ Your priority ${higher + 1} / ${values.length}${tie}`
         ).join("");
         return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--cluster-watcher-green:#16a34a}
+${STORAGE_CSS}
 body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}.view-freshness{margin:0 0 7px;color:var(--vscode-descriptionForeground);font-size:.72em;white-space:nowrap}.meta,.muted{color:var(--vscode-descriptionForeground);font-size:.82em}.meta{margin:5px 0 9px}.job-group{margin:9px 0}.cluster-group{margin:4px 0}.job-group>summary,.cluster-group>summary{cursor:pointer;font-weight:600;font-size:11px;text-transform:none}.cluster-group>summary{margin-bottom:3px;min-width:0}.cluster-summary{box-sizing:border-box;display:inline-flex;flex-direction:column;gap:2px;width:calc(100% - 16px);min-width:0;vertical-align:top}.cluster-summary-main{display:flex;align-items:center;gap:7px;min-width:0}.cluster-summary-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cluster-job-track{display:flex;flex:1 1 70px;max-width:140px;min-width:40px;height:6px;margin-left:auto;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent);cursor:help}.cluster-job-running,.cluster-job-pending{display:block;height:100%}.cluster-job-running{background:#2563eb}.cluster-job-pending{background:var(--vscode-editorError-foreground)}.card{border:1px solid var(--vscode-panel-border);border-radius:0;margin:3px 0;background:var(--vscode-sideBar-background);min-width:0}.card>summary{position:relative;padding:4px 5px;cursor:pointer;list-style:none;min-width:0}.card>summary::-webkit-details-marker{display:none}.card[open]>summary{border-bottom:1px solid var(--vscode-panel-border)}.card-summary-title{position:relative;display:flex;min-width:0}.card-summary-progress{display:flex;align-items:center;gap:5px;min-width:0}.card-summary-progress>*{flex:1 1 auto;min-width:0}.job-progress{display:flex;flex-wrap:nowrap;align-items:center;column-gap:4px;min-width:0;max-width:100%}.job-progress>.progress{flex:1 1 auto;min-width:20px}.progress-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72em}.progress-label:empty{display:none}.card-body{padding:0 8px 8px;min-width:0;container-type:inline-size}.card[open]>.card-body{padding-top:7px}@keyframes card-layout-flash{0%{border-color:var(--vscode-focusBorder);box-shadow:0 0 0 1px var(--vscode-focusBorder)}100%{border-color:var(--vscode-panel-border);box-shadow:none}}.card.layout-flash{animation:card-layout-flash .9s ease-out both}.row{display:flex;justify-content:space-between;gap:8px}.name{font-weight:600;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.badge{font-size:.72em;padding:1px 5px;border-radius:8px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.job-id{background:#4d4d4d;color:#fff;font-family:var(--vscode-editor-font-family);white-space:nowrap;cursor:copy;border-radius:0}.card-meta{min-width:0;white-space:normal;overflow-wrap:anywhere}.job-id:hover{outline:1px solid var(--vscode-focusBorder)}.job-id.copied{background:var(--cluster-watcher-green)}.job-id.ending{background:var(--vscode-editorError-foreground)}.dep-link{color:var(--vscode-textLink-foreground);text-decoration:none;font-family:var(--vscode-editor-font-family)}.dep-link:hover{text-decoration:underline}.card.flash{animation:card-layout-flash .9s ease-out both}.button.danger{background:var(--vscode-inputValidation-errorBackground,var(--vscode-editorError-foreground));color:var(--vscode-button-foreground)}.progress,.availability{height:6px;border-radius:4px;overflow:hidden}.progress{display:block;margin:6px 0 3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.progress-fill,.available,.unavailable{display:block;height:100%}.progress-fill.running{background:#2563eb}.progress-fill.failed,.progress-fill.cancelled{background:#60a5fa}.pending,.unavailable{background:var(--vscode-editorError-foreground)}.completed{background:var(--cluster-watcher-green)}.other{background:var(--vscode-descriptionForeground)}.availability-cell{display:flex;align-items:center;gap:2px;white-space:nowrap}.availability-cell>.availability{display:flex;flex:0 0 34px;margin:0;cursor:help}.availability-count{font-variant-numeric:tabular-nums;white-space:nowrap}.available{background:var(--cluster-watcher-green)}.times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px;margin-top:6px;font-size:.72em;min-width:0}.times dt{color:var(--vscode-descriptionForeground);white-space:nowrap}.times dd{margin:0;min-width:0;white-space:normal;text-align:right}.times dd.dependency-value{overflow-wrap:anywhere}.actions{display:flex;flex-wrap:nowrap;align-items:stretch;gap:clamp(1px,calc(4cqi - 4px),6px);margin-top:8px;margin-inline:clamp(-6px,calc(20cqi - 24px),0px);min-width:0}.actions>.hold-job{margin-left:auto}.actions>.end-job{margin-left:auto}.actions>.hold-job+.end-job{margin-left:0}.actions>.compact-action{box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;padding:clamp(2px,1.5cqi,4px) clamp(0px,calc(3cqi - 3px),5px);font-size:clamp(8px,calc(6px + 2cqi),10px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.action-icon{display:block;width:11px;height:11px}.button{display:inline-block;padding:4px 7px;background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);text-decoration:none;border-radius:2px}.button.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff)}.error{color:var(--vscode-errorForeground);white-space:pre-wrap}.aggregate{opacity:.78}.welcome p{margin:8px 0}.command-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:.85em}.welcome-detail{margin-top:12px}.welcome-detail>summary{cursor:pointer}
 .card-summary-progress>.summary-archive-action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:2px 3px;line-height:1.4}
 .cluster-job-running{background:#2563eb}.cluster-job-pending{background:#dc2626}.cluster-job-depending{display:block;height:100%;background:#6b1026}.cluster-job-held{display:block;height:100%;background:#eab308}.cluster-job-failed-dependency{display:block;height:100%;background:#c4c4c4}
@@ -1352,7 +1470,8 @@ Refresh has failed for over 3 minutes.`;
           return `<span class="cluster-warning cluster-warning-${severity} fast-hover" tabindex="0" role="img" aria-label="${tooltip}" data-fast-tooltip="${tooltip}" data-stale-tooltip="${escapeHtml(staleDetail)}"${sinceAttribute}>${severity === "stale" ? "!" : "\u26A0"}</span>`;
         })() : "";
         const mainClass = `cluster-summary-main${hasBar ? " cluster-summary-with-bar" : ""}${hasBar && warning ? " cluster-summary-with-warning" : ""}`;
-        return `<span class="cluster-summary"><span class="${mainClass}"><span class="cluster-summary-name" title="${clusterName}">${clusterName}</span>${status}${warning}</span></span>`;
+        const storage = Array.isArray(cluster.storage) && cluster.storage.length ? `<span class="cluster-storage">${storageRows(cluster.storage)}</span>` : "";
+        return `<span class="cluster-summary"><span class="${mainClass}"><span class="cluster-summary-name" title="${clusterName}">${clusterName}</span>${status}${warning}</span>${storage}</span>`;
       }
       function renderStatus(payload, disclosures = {}, freshness = {}, server = {}) {
         const asOf = Date.parse(payload.generated_at || "") || Date.now();

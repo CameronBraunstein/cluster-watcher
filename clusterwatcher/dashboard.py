@@ -36,6 +36,8 @@ from .models import ClusterStatus, Machine
 from .scheduler import collect_status
 from .ssh import session_status
 from .snapshot import active_job_counts, build_snapshot
+from .storage import StorageMonitor
+from .storage_cache import default_storage_cache_path
 from .wait_probes import (
     WAIT_PROBE_REFRESH_SECONDS,
     WAIT_PROBE_STARTUP_DELAY_SECONDS,
@@ -59,6 +61,7 @@ class StatusStore:
         self._updated_at: str | None = None
         self._capacity_collected: dict[str, float] = {}
         self._document_cache: dict[str, tuple[bytes, str, object]] = {}
+        self.storage = StorageMonitor(machines, default_storage_cache_path(config_path) if config_path else None)
         self._service_started_at = datetime.now(timezone.utc).isoformat()
         self.job_service = JobService(machines, timeout, refresh_seconds, self.statuses) if jobs_api_enabled else None
         self.session_service = RemoteCommandService(machines, timeout)
@@ -247,7 +250,9 @@ class StatusStore:
         """Return the dashboard's internal status representation."""
         with self._lock:
             clusters = [asdict(status) for status in self._statuses]
+            storage = self.storage.snapshot()
             for cluster in clusters:
+                cluster["storage"] = storage.get(cluster["name"], [])
                 cluster.pop("accounting", None)  # Server-internal sacct cache.
                 cluster.pop("fair_share_rules", None)  # Includes other users' account hierarchy.
                 if cluster.get("scheduler") == "condor":
@@ -273,6 +278,7 @@ class StatusStore:
             return build_snapshot(
                 self._statuses, self._updated_at, self.refresh_seconds,
                 self.wait_threshold_minutes,
+                storage=self.storage.snapshot(),
             )
 
     def json_document(
@@ -288,10 +294,10 @@ class StatusStore:
             "snapshot-full" if include_nodes else "snapshot-summary"
         )
         with self._lock:
-            marker: object = tuple(
+            marker: object = (self.storage.revision, tuple(
                 (status.name, status.error, status.resource_error, status.login_required)
                 for status in self._statuses
-            )
+            ))
             cached = self._document_cache.get(cache_key)
             ready = self._updated_at is not None
             if cached is not None and cached[2] == marker:
@@ -302,6 +308,7 @@ class StatusStore:
                     "summary": build_snapshot(
                         self._statuses, self._updated_at, self.refresh_seconds,
                         self.wait_threshold_minutes, include_nodes=False,
+                        storage=self.storage.snapshot(),
                     ),
                     "updated_at": self._updated_at,
                     "refresh_seconds": self.refresh_seconds,
@@ -309,7 +316,8 @@ class StatusStore:
                     "jobs_api_enabled": self.jobs_api_enabled,
                     "command_api_enabled": self.command_api_enabled,
                 }
-                for cluster in payload["clusters"]:
+                for cluster, summary in zip(payload["clusters"], payload["summary"]["clusters"]):
+                    cluster["storage"] = summary["storage"]
                     cluster.pop("accounting", None)
                     cluster.pop("fair_share_rules", None)
                     if cluster.get("scheduler") == "condor":
@@ -321,6 +329,7 @@ class StatusStore:
                 payload = build_snapshot(
                     self._statuses, self._updated_at, self.refresh_seconds,
                     self.wait_threshold_minutes, include_nodes=include_nodes,
+                    storage=self.storage.snapshot(),
                 )
             else:
                 raise ValueError(f"unknown JSON document kind: {kind}")
@@ -868,6 +877,7 @@ def serve(
     stop = threading.Event()
     threading.Thread(target=store.run_forever, args=(stop,), name="cluster-refresh", daemon=True).start()
     threading.Thread(target=store.run_wait_probes_forever, args=(stop,), name="wait-probes", daemon=True).start()
+    threading.Thread(target=store.storage.run_forever, args=(stop,), name="storage-refresh", daemon=True).start()
     try:
         server_type = ThreadingHTTPServer
         try:

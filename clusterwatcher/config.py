@@ -2,12 +2,13 @@
 
 from pathlib import Path
 from pathlib import PurePosixPath
+from dataclasses import replace
 import re
 import sys
 import tomllib
 
 from .compute import parse_gpu_profiles
-from .models import DirectHostHardware, Machine, TunnelProfile
+from .models import DirectHostHardware, Machine, StorageTarget, TunnelProfile
 from .platforms import standalone_default_config
 from .ssh import parse_control_persist
 
@@ -108,6 +109,79 @@ def _parse_tunnels(data: dict[str, object]) -> list[TunnelProfile]:
 def load_tunnels(path: Path) -> list[TunnelProfile]:
     """Read the extension's tunnel choices from the selected TOML file."""
     return _parse_tunnels(_load_toml(path))
+
+
+def _storage_targets(data: dict[str, object], names: set[str], machines: list[Machine]) -> dict[str, tuple[StorageTarget, ...]]:
+    """Share storage definitions and choose one visible checking cluster per entry.
+
+    Prefer the first non-direct scheduler in the storage array, otherwise the
+    first cluster. Direct-host overrides apply only to that selected collector.
+    Hidden machines are neither polled nor given dashboard readings.
+    """
+    rows = data.get("storage", [])
+    if not isinstance(rows, list):
+        raise ValueError("[[storage]] must be an array of tables")
+    targets: dict[str, list[StorageTarget]] = {}
+    visible = {machine.name: machine for machine in machines}
+    allowed = {"cluster", "name", "path", "metric", "host", "refresh_seconds", "timeout_seconds",
+               "directory_usage", "directory_refresh_seconds", "directory_timeout_seconds", "usage_source"}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) - allowed:
+            raise ValueError("storage entry has unknown fields or is not a table")
+        cluster, remote_path = (row.get(key) for key in ("cluster", "path"))
+        clusters = [cluster] if isinstance(cluster, str) else cluster
+        if (not isinstance(clusters, list) or not clusters
+                or any(not isinstance(name, str) or name not in names for name in clusters)):
+            raise ValueError("storage cluster must be a configured name or a nonempty array of configured names")
+        if len(set(clusters)) != len(clusters):
+            raise ValueError("storage cluster array must not repeat a name")
+        if (not isinstance(remote_path, str) or not remote_path.startswith("/")
+                or any(ord(c) < 32 for c in remote_path)):
+            raise ValueError("storage path must be an absolute remote path without control characters")
+        remote_path = str(PurePosixPath(remote_path))
+        name = row.get("name")
+        if name is not None and (not isinstance(name, str) or not name.strip()
+                                 or any(ord(c) < 32 for c in name)):
+            raise ValueError("storage name must be nonempty text without control characters")
+        if row.get("metric", "filesystem") != "filesystem":
+            raise ValueError("storage metric currently supports only filesystem (not quotas)")
+        host = row.get("host")
+        if host is not None and (not isinstance(host, str) or not host.strip()):
+            raise ValueError("storage host must name a configured direct SSH member")
+        refresh, timeout = row.get("refresh_seconds", 300), row.get("timeout_seconds", 10)
+        directory_usage = row.get("directory_usage", "auto")
+        if not isinstance(directory_usage, bool) and directory_usage != "auto":
+            raise ValueError('storage directory_usage must be true, false, or "auto"')
+        usage_source = row.get("usage_source", "directory")
+        if usage_source not in ("directory", "quota"):
+            raise ValueError('storage usage_source must be "directory" or "quota"')
+        directory_refresh = row.get("directory_refresh_seconds", 43200)
+        directory_timeout = row.get("directory_timeout_seconds", 3600)
+        for key, value, low, high in (("refresh_seconds", refresh, 30, 86400), ("timeout_seconds", timeout, 1, 120),
+                                    ("directory_refresh_seconds", directory_refresh, 300, 86400),
+                                    ("directory_timeout_seconds", directory_timeout, 1, 3600)):
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                raise ValueError(f"storage {key} must be an integer between {low} and {high}")
+        members = [visible[name] for name in clusters if name in visible]
+        if not members:
+            continue
+        collector = next((machine for machine in members if machine.scheduler != "direct"), members[0])
+        if host is not None and (collector.scheduler != "direct" or host not in collector.candidate_hosts):
+            raise ValueError(f"storage host for {collector.name!r} must be a configured direct SSH member")
+        if collector.scheduler == "direct" and len(collector.candidate_hosts) > 1 and host is None:
+            raise ValueError(f"storage for direct cluster {collector.name!r} requires host")
+        shared = len(members) > 1
+        target = StorageTarget(remote_path, "filesystem", host, refresh, timeout,
+                               name.strip() if name else None, directory_usage,
+                               directory_refresh, directory_timeout, usage_source,
+                               tuple(machine.name for machine in members) if shared else (),
+                               collector.name if shared else None)
+        for member in members:
+            entries = targets.setdefault(member.name, [])
+            if any((item.host, item.path) == (host, remote_path) for item in entries):
+                raise ValueError(f"duplicate storage path {remote_path!r} in cluster {member.name!r}")
+            entries.append(target)
+    return {cluster: tuple(entries) for cluster, entries in targets.items()}
 
 
 def load_config(path: Path) -> list[Machine]:
@@ -266,6 +340,8 @@ def load_config(path: Path) -> list[Machine]:
         raise ValueError("configuration needs at least one machine without hidden=true")
     if host_profiles:
         raise ValueError(f"host profiles refer to unknown cluster {next(iter(host_profiles))!r}")
+    storage = _storage_targets(data, names, machines)
+    machines = [replace(machine, storage=storage.get(machine.name, ())) for machine in machines]
     group_usernames: dict[str, str] = {}
     for machine in machines:
         if machine.credential_group is None:

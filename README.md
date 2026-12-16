@@ -238,6 +238,169 @@ The browser now uses the same compact cluster groups and partition cards as the 
 <p align="center"><img src="docs/images/web-dashboard.png" alt="Browser dashboard using the same compact job and partition cards as the VS Code sidebar" width="920"></p>
 <p align="center"><sub>Browser layout using the shared sidebar renderer and example data.</sub></p>
 
+### Storage monitoring
+
+Add one `[[storage]]` entry per remote path to `clusters.toml`. Each entry appears
+as a compact row beneath its cluster's job bar, including when that cluster
+is collapsed: a circular usage indicator followed by **scratch 147 TB**. The row starts at the same left edge as
+the job bars. It shows the configured name and total capacity, without decimals.
+If `name` is omitted, no name or path basename is displayed; only the capacity
+text accompanies the circle.
+The circle fills clockwise from twelve o’clock with relative occupancy; its
+filled sector uses the original storage-bar gradient: green (`#16a34a`) at 0%,
+yellow (`#eab308`) at 75%, and red (`#dc2626`) at 100%, smoothly interpolated
+between those stops. Hover over the row, or focus it with **Tab**, for the
+path, used/available/total capacity, last successful check, and any error.
+
+```toml
+[[storage]]
+cluster = ["inf", "wks"]               # One reading displayed under both clusters
+name = "scratch"                       # Optional; omit for capacity text only
+path = "/scratch/inf0/user/cbraunst"     # Absolute path on the remote machine
+metric = "filesystem"                  # Currently the only supported metric
+# refresh_seconds = 300                # Optional; 30–86400 seconds
+# timeout_seconds = 10                 # Optional; 1–120 seconds
+# usage_source = "directory"           # Default; "quota" uses Linux user accounting instead
+# directory_usage = "auto"             # Default; true forces scans, false disables them
+# directory_refresh_seconds = 43200    # Default: 12 hours; range 300–86400 seconds
+# directory_timeout_seconds = 3600     # Default: 1 hour; range 1–3600 seconds
+```
+
+`cluster` accepts one name or a nonempty array of unique configured names.
+A shared entry is collected and cached **once**, then shown under every listed
+cluster. The collector is the first visible cluster in the array whose
+`scheduler` is not `"direct"`; if all are direct, it is the first visible cluster.
+Thus `["wks", "inf"]` still checks through INF when WKS is direct and INF is not.
+When both qualify equally, array order wins, independent of `[[machine]]` order.
+Hidden clusters are excluded. The selected collector is fixed; a connection
+failure is shared across the displays rather than launching duplicate checks
+through another cluster. For a selected direct cluster with multiple hosts,
+`host` must identify its member to use. It is not required merely because a
+viewing cluster has multiple hosts. Shared rows expose `collector` and `clusters`
+in the API; hover text identifies the checking cluster. Declare an overlapping
+path only once per displayed cluster.
+
+This measures the **shared filesystem containing the path**, not the size of
+that directory and not a user/project quota. Two paths on the same filesystem
+therefore show the same capacity. Utilization follows `df`: used divided by
+used plus user-available space; blocks reserved from ordinary users are excluded
+from that percentage. Sizes use decimal units (1,000 bytes per KB), automatically choosing KB, MB,
+GB, TB, PB, or EB from the total capacity. Displayed capacities are rounded to whole numbers; underlying
+API capacities remain exact byte counts.
+Entries are identified by cluster, optional host, and path; `name` is only a display label.
+
+Checks reuse noninteractive SSH connections, follow `submission_host` when
+configured, and run separately from jobs and capacity polling. A configured
+login-node failover uses the current selected endpoint for each bounded check.
+For a direct SSH cluster with several machines, add `host = "member-host"` to
+select one of its configured hosts. No scheduler job is launched.
+Directory scanning defaults to automatic mount-root detection. The remote host
+needs `df` with `-Pk` and `--` support (standard
+on Linux); GNU `timeout` also bounds the remote command when available.
+
+**Directory usage versus filesystem usage:** `df -h .` describes the entire
+filesystem containing the directory, including other users' files and filesystem
+overhead. It does not measure that directory. Automatic mode also runs
+`du -skx` for subdirectories, after resolving the configured path. When its byte count differs from
+the filesystem's used bytes, the text shows both readings, for example:
+**scratch 147 TB total · 145 TB filesystem used · 420 GB directory**.
+Equal readings are not duplicated; directory details remain in the tooltip.
+The circle always represents filesystem utilization. These are disk-space
+measurements, not RAM or a personal storage quota. `df -h` normally uses binary
+units, whereas this dashboard uses decimal units, so its numbers can differ too.
+
+Directory scans measure allocated blocks, not apparent file sizes. They include
+hidden files and stay on the selected filesystem (`-x`). The configured path
+may be a symlink; it is resolved before checking. Symlinks inside the directory
+are not followed.
+Deleted-but-open files, snapshots, metadata, sparse files, permissions, and changes
+during scanning can cause further differences from `df`. An incomplete scan is
+reported as an error rather than displaying its partial total.
+
+`directory_usage` is optional and accepts three modes:
+
+- **`"auto"` (default):** check the resolved remote path using util-linux
+  `mountpoint`; skip scans for mount roots and scan subdirectories.
+- **`true`:** always scan, including mount roots.
+- **`false`:** disable directory checks entirely.
+
+Auto detection is a heuristic to avoid rescanning whole mounted shares, not a
+promise that `df` and `du` would match. The check runs on the directory refresh
+schedule, so mount changes are detected without restarting. Skipped scans do
+not show an error; the hover text explains the decision. If `mountpoint` is
+missing or the path cannot be checked, no scan starts and a warning explains why.
+
+For a filesystem with working Linux user accounting, set `usage_source = "quota"`
+to replace recursive scans with the fast `quota -w -v -p -u <username>` query.
+This mode shows **user usage**, with soft/hard limits and scope in the tooltip.
+It matches the quota record to the exact filesystem reported by `df` for the
+configured path. It counts that user's files **across the filesystem**, not just
+this directory, and never changes the circle's filesystem-wide meaning. Zero
+quota limits are shown as “none.” If the command is missing, unsupported, or
+returns no matching record, a warning appears; it does not fall back to `du`.
+Quota checks use `refresh_seconds` and `timeout_seconds` (plus two seconds of
+local SSH grace). `directory_usage` and the directory-specific settings are
+ignored in quota mode. GPFS-specific `mmlsquota`, group quotas, and project quotas
+are not currently supported by this adapter.
+
+There is no general instant directory-size counter. `du -s` and
+`du --max-depth=0` still traverse the tree; they only summarize the output.
+User accounting can avoid that traversal, but has a different scope.
+
+Because recursive scans can be expensive on shared storage, results are
+cached for 12 hours by default. Detection and scanning share a one-hour remote timeout
+(with a two-second local SSH grace period). SSH connection establishment still
+uses the shorter `timeout_seconds` budget, so a failed connection does not wait
+for an hour. The remote host must provide GNU
+`timeout`; without it, the scan is skipped with an error. Directory and filesystem
+checks run independently and publish as each finishes. Directory timeouts retain
+the previous directory reading with a warning and its own update time, without
+marking a fresh filesystem reading as stale. The UI shows **Directory loading…**
+or **Directory unavailable** if no directory reading exists yet.
+
+**Fast startup and independent polling:** successful filesystem, directory, and
+quota readings are saved locally and restored on restart. Fresh cached values
+retain their timestamps and are reused until their normal refresh is due.
+Expired values appear immediately, labeled as cached in the tooltip, while
+refresh runs in the background. Failed checks never replace the last successful
+value on disk. A first-ever directory scan still needs to finish successfully
+before there is anything to restore; this does not increase scan timeouts.
+
+On Linux the cache is under `$XDG_CACHE_HOME/cluster-watcher/storage/`, or
+`~/.cache/cluster-watcher/storage/` by default (macOS: `~/Library/Caches/cluster-watcher/storage/`;
+Windows: `%LOCALAPPDATA%/cluster-watcher/storage/`). Each configuration has its own
+cache file, written atomically with private permissions. Readings are keyed by
+cluster, account, connection route, path, and measurement type, so changing
+hosts or users does not reuse unrelated data. Corrupt/unwritable caches are
+ignored. The cache stores capacity metadata and timestamps, not directory
+listings or file contents; it can safely be deleted to force fresh checks.
+
+Filesystem and quota checks have a separate pool of up to eight workers.
+Recursive checks have their own loop, with at most two checking clusters active
+at once. **Spaces on the same checking cluster are scanned sequentially**, in
+configuration order, and each reading is published as soon as it finishes.
+The fast queue also processes its spaces sequentially per checking cluster.
+The two queues remain independent: a long `du` cannot delay inexpensive `df` or
+quota updates. Directory scans are due 12 hours after their previous completion;
+filesystem/quota readings retain their five-minute default cadence.
+Results are published individually. Jobs and scheduler polling remain independent.
+
+Without a cached reading, storage starts with a striped unknown indicator, its name, and **Loading…**. Failed checks
+show **Unavailable** until a reading succeeds; later failures retain the previous capacity and indicator with a warning and its last
+successful update time. Storage failures do not remove jobs or partition data.
+Checks normally repeat every five minutes and have a ten-second SSH/process
+deadline per target. Refreshing the page reads the cache; it does not force a
+new remote check. Restart the backend after editing storage configuration.
+
+The VS Code extension, browser, and desktop app share this display. Storage rows
+are also exposed as `clusters[].storage` in both full and summary
+`/api/v1/snapshot` responses and in `/api/status`. Paths are included in those
+responses; use the usual loopback service or SSH tunnel for private monitoring.
+Depending on the selected source, each storage row contains `directory` or
+`quota`, with `used_bytes` and its own status, error, stale/cached flags, and
+check/update timestamps. Quota readings include `scope = "user_filesystem"`,
+`username`, `filesystem`, `soft_limit_bytes`, and `hard_limit_bytes`.
+
 ### What the numbers mean
 
 | Signal | Interpretation |

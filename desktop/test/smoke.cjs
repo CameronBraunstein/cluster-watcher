@@ -14,6 +14,7 @@ const { CancellationTokenSource } = require('../ui.cjs');
 const { assertDashboardLayout } = require('./layout.cjs');
 const { assertDashboardTooltips } = require('./tooltips.cjs');
 const { assertClusterKeyboardNavigation } = require('./accessibility.cjs');
+const { assertStorageLayout } = require('./storage.cjs');
 registerScheme();
 app.setName('Cluster Watcher');
 app.setDesktopName('org.clusterwatcher.Desktop.desktop');
@@ -41,6 +42,12 @@ const fixture = http.createServer((request, response) => {
       : request.url.startsWith('/api/v1/snapshot')
         ? { schema_version: '1.0', generated_at: now, clusters: [{ name: 'demo', reachable: true,
           error: 'Refresh timed out', error_since: now, last_success_at: now,
+          storage: [{ name: 'scratch', path: '/scratch/project', status: 'ok', metric: 'filesystem',
+            total_bytes: 147e12, used_bytes: 88.2e12, available_bytes: 58.8e12,
+            used_percent: 60, updated_at: now, checked_at: now, stale: false, error: null,
+            directory: { status: 'ok', used_bytes: 420e9, updated_at: now, error: null, stale: false },
+            quota: { status: 'ok', scope: 'user_filesystem', username: 'alice', filesystem: 'server:/scratch',
+              used_bytes: 500e9, soft_limit_bytes: 600e9, hard_limit_bytes: 800e9, updated_at: now, error: null, stale: false } }],
           user_jobs: { running: 1 }, partitions: [{
           name: 'gpu', cpus: { total: 128 }, gpus: { total: 8, allocated: 4, idle: 4, schedulable_idle: 4,
             models: [{ name: 'NVIDIA H100', vram_gb: 80, fp16_bf16_tensor_tflops: 756 }] },
@@ -76,6 +83,8 @@ void (async () => {
     assert.equal(rendered, true, 'Shared job and cluster cards did not render');
     await assertClusterKeyboardNavigation(desktop.window.webContents);
     console.log('Cluster Status keyboard navigation passed.');
+    await assertStorageLayout(desktop.window.webContents);
+    console.log('Storage layout passed.');
     await assertDashboardLayout(desktop.window.webContents);
     await assertDashboardTooltips(desktop.window.webContents);
     const messages = await desktop.window.webContents.executeJavaScript(`(() => {

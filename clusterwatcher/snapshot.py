@@ -395,6 +395,7 @@ def build_snapshot(
     wait_threshold_minutes: tuple[int, ...] = DEFAULT_WAIT_THRESHOLD_MINUTES,
     *,
     include_nodes: bool = True,
+    storage: dict[str, list[dict[str, object]]] | None = None,
 ) -> dict[str, object]:
     """Build the public API document, including configured launch-wait buckets.
 
@@ -416,6 +417,7 @@ def build_snapshot(
                 "submission_host": status.submission_host,
                 "hosts": list(status.hosts or (status.host,)),
                 "direct_members": _direct_members(status) if status.scheduler == "direct" else [],
+                "storage": (storage or {}).get(status.name, []),
                 "reachable": status.error is None,
                 "collecting": collecting,
                 # Additive field: the session needs ``cluster-watcher login NAME``.

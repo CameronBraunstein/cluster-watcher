@@ -13,6 +13,9 @@ async function assertClusterKeyboardNavigation(contents) {
     contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
     await new Promise(resolve => setTimeout(resolve, 150));
   };
+  // Let initial iframe height/width notifications settle before focusing a
+  // tooltip target: those resize events intentionally dismiss open tooltips.
+  await new Promise(resolve => setTimeout(resolve, 500));
   contents.focus();
   await evaluate("doc.querySelector('.cluster-group').open = true; doc.querySelector('.cluster-job-running').focus();");
   await key('Tab');
@@ -28,12 +31,20 @@ async function assertClusterKeyboardNavigation(contents) {
   await key('Escape');
   assert.equal(await evaluate("return doc.defaultView.getComputedStyle(doc.getElementById('cluster-watcher-tooltip')).display;"), 'none');
   await key('Tab');
+  assert.equal(await evaluate("return doc.activeElement.matches('.storage-row');"), true);
+  assert.match(await evaluate("return doc.getElementById('cluster-watcher-tooltip').textContent;"), /not a project quota/);
+  await key('Tab');
   assert.equal(await evaluate("return doc.activeElement.matches('.partition-card');"), true,
     'Tab must reach the partition article without clicking it');
   assert.equal(await evaluate("return doc.defaultView.getComputedStyle(doc.activeElement).outlineStyle;"), 'solid');
   await key('Tab', ['shift']);
+  assert.equal(await evaluate("return doc.activeElement.matches('.storage-row');"), true);
+  await key('Tab', ['shift']);
   assert.equal(await evaluate("return doc.activeElement.matches('.cluster-warning');"), true);
   await evaluate("doc.querySelector('.cluster-group').open = false;");
+  await key('Tab');
+  assert.equal(await evaluate("return doc.activeElement.matches('.storage-row');"), true,
+    'Collapsed clusters must keep their storage rows accessible');
   await key('Tab');
   assert.equal(await evaluate("return Boolean(doc.activeElement.closest('.partition-card'));"), false,
     'Collapsed partitions must stay out of the Tab order');
