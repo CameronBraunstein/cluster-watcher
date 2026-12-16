@@ -38,6 +38,9 @@ fi
 ADD_TO_PATH=0
 FORCE=0
 WORK_DIR=""
+BUNDLE_DIR=""
+RUNTIME_DIR_NAME=""
+RUNTIME_STAGE=""
 
 usage() {
     cat <<EOF
@@ -81,6 +84,9 @@ fail() {
 }
 
 cleanup() {
+    if [[ -n "${RUNTIME_STAGE:-}" && -d "$RUNTIME_STAGE" && ! -L "$RUNTIME_STAGE" ]]; then
+        rm -rf -- "$RUNTIME_STAGE"
+    fi
     if [[ -n "${WORK_DIR}" && -d "${WORK_DIR}" ]]; then
         case "${WORK_DIR}" in
             "${TMPDIR:-/tmp}"/cluster-watcher-install.*) rm -rf -- "${WORK_DIR}" ;;
@@ -151,6 +157,52 @@ sha256_of() {
     fi
 }
 
+# Validate archive paths/types before extracting into a new private directory.
+extract_bundle() {
+    local archive="$1" executable="$2" listing runtime
+    command -v tar >/dev/null 2>&1 || fail "tar is required to install a release archive"
+    listing="$(tar -tzf "$archive")" || fail "could not inspect release archive"
+    printf '%s\n' "$listing" | awk -v exe="$executable" '
+      {p=$0; sub(/\/$/, "", p); if (p !~ /^[A-Za-z0-9._\/-]+$/ || p ~ /(^|\/)\.\.?($|\/)/ || p ~ /^\//) exit 1;
+       split(p,a,"/"); if (a[1] != exe && a[1] !~ /^\.cluster-watcher-runtime-[a-f0-9]+$/) exit 1;
+       if (a[1] == exe && p != exe) exit 1; if (seen[tolower(p)]++) exit 1; }' \
+      || fail "unsafe release archive paths"
+    tar -tvzf "$archive" | awk 'substr($0,1,1) != "-" && substr($0,1,1) != "d" {exit 1}' \
+      || fail "release archive contains links or special files"
+    BUNDLE_DIR="${WORK_DIR}/bundle"
+    mkdir -m 0700 "$BUNDLE_DIR"
+    tar -xzf "$archive" -C "$BUNDLE_DIR" || fail "could not unpack release"
+    discover_runtime "$BUNDLE_DIR"
+}
+
+# Each build embeds its unique runtime name in the executable itself.
+discover_runtime() {
+    local directory="$1" item count=0
+    for item in "$directory"/.cluster-watcher-runtime-*; do
+        [[ -d "$item" && ! -L "$item" ]] || continue
+        RUNTIME_DIR_NAME="${item##*/}"
+        [[ "$RUNTIME_DIR_NAME" =~ ^\.cluster-watcher-runtime-[a-f0-9]{32}$ ]] || fail "invalid runtime name"
+        count=$((count + 1))
+    done
+    [[ "$count" -eq 1 ]] || fail "expected exactly one runtime directory"
+}
+
+# Install libraries first; never overwrite files used by an earlier build.
+install_runtime() {
+    local source="$1" destination="${BIN_DIR}/${RUNTIME_DIR_NAME}"
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        [[ -d "$destination" && ! -L "$destination" ]] || fail "unsafe runtime destination"
+        [[ -z "$(find "$destination" -type l -print -quit)" ]] || fail "runtime contains unexpected symbolic links"
+        diff -qr "$source" "$destination" >/dev/null || fail "existing runtime differs; preserved it without overwriting"
+    else
+        RUNTIME_STAGE="${destination}.new.$$"
+        [[ ! -e "$RUNTIME_STAGE" && ! -L "$RUNTIME_STAGE" ]] || fail "runtime staging path already exists"
+        cp -RL "$source" "$RUNTIME_STAGE"
+        mv -- "$RUNTIME_STAGE" "$destination"
+        RUNTIME_STAGE=""
+    fi
+}
+
 # Download the release executable and verify it against SHA256SUMS.
 fetch_release_binary() {
     local artifact="$1" destination="$2" base expected actual
@@ -163,6 +215,10 @@ fetch_release_binary() {
     fi
     printf 'Downloading %s (%s) from %s\n' "${artifact}" "${VERSION}" "${base}"
     download "${base}/SHA256SUMS" "${WORK_DIR}/SHA256SUMS" || fail "could not download SHA256SUMS for release ${VERSION}"
+    if awk -v name="${artifact}.tar.gz" '$2 == name { found=1 } END { exit !found }' "${WORK_DIR}/SHA256SUMS"; then
+        artifact="${artifact}.tar.gz"
+        destination="${WORK_DIR}/bundle.tar.gz"
+    fi
     download "${base}/${artifact}" "${destination}" \
         || fail "no ${artifact} in release ${VERSION}; use --from-source on this platform"
     expected="$(awk -v name="${artifact}" '$2 == name || $2 == "*" name { print $1 }' "${WORK_DIR}/SHA256SUMS")"
@@ -171,6 +227,7 @@ fetch_release_binary() {
     [[ "${actual}" == "${expected}" ]] || fail "checksum mismatch for ${artifact} (expected ${expected}, got ${actual})"
     chmod 0755 "${destination}"
     printf 'Verified SHA-256 checksum.\n'
+    if [[ "$artifact" == *.tar.gz ]]; then extract_bundle "$destination" "${artifact%.tar.gz}"; fi
 }
 
 # Build the executable from the checkout in a disposable virtual environment.
@@ -185,7 +242,7 @@ build_from_source() {
         --distpath "${WORK_DIR}/dist" \
         --workpath "${WORK_DIR}/build" \
         "${PROJECT_ROOT}/cluster-watcher.spec"
-    [[ -x "${WORK_DIR}/dist/${artifact}" ]] || fail "PyInstaller did not produce ${artifact}"
+    [[ -x "${WORK_DIR}/dist/${artifact}/${artifact}" || -x "${WORK_DIR}/dist/${artifact}" ]] || fail "PyInstaller did not produce ${artifact}"
 }
 
 main() {
@@ -245,7 +302,7 @@ if [[ "${HOST_SYSTEM}" == "Darwin" ]]; then
         || fail "macOS 12 or newer is required"
 fi
 
-for command in ssh install mktemp grep sed awk tr uname cp mv chmod date; do
+for command in ssh install mktemp grep sed awk tr uname cp mv chmod date find diff; do
     command -v "${command}" >/dev/null 2>&1 || fail "required command not found: ${command}"
 done
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then
@@ -356,9 +413,15 @@ WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/cluster-watcher-install.XXXXXX")"
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then
     build_from_source "${ARTIFACT_NAME}"
     BUILT_BINARY="${WORK_DIR}/dist/${ARTIFACT_NAME}"
+    if [[ -d "$BUILT_BINARY" ]]; then
+        BUNDLE_DIR="$BUILT_BINARY"
+        discover_runtime "$BUNDLE_DIR"
+        BUILT_BINARY="$BUNDLE_DIR/$ARTIFACT_NAME"
+    fi
 else
     BUILT_BINARY="${WORK_DIR}/${ARTIFACT_NAME}"
     fetch_release_binary "${ARTIFACT_NAME}" "${BUILT_BINARY}"
+    if [[ -n "$BUNDLE_DIR" ]]; then BUILT_BINARY="$BUNDLE_DIR/$ARTIFACT_NAME"; fi
 fi
 "${BUILT_BINARY}" --help >/dev/null \
     || fail "the executable failed its startup check (check the supported OS version, or try --from-source)"
@@ -375,6 +438,7 @@ if [[ "${FORCE}" -eq 1 && "${OWNED_INSTALL}" -ne 1 ]]; then
     done
 fi
 
+if [[ -n "$BUNDLE_DIR" ]]; then install_runtime "$BUNDLE_DIR/$RUNTIME_DIR_NAME"; fi
 install -m 0755 "${BUILT_BINARY}" "${BINARY_PATH}.new"
 mv -f -- "${BINARY_PATH}.new" "${BINARY_PATH}"
 
@@ -436,6 +500,7 @@ fi
     else
         printf 'origin=release\n'
     fi
+    printf 'runtime=%s\n' "${RUNTIME_DIR_NAME}"
     printf 'binary=%s\n' "${BINARY_PATH}"
     printf 'command=%s\n' "${COMMAND_PATH}"
     printf 'config=%s\n' "${CONFIG_PATH}"
@@ -444,6 +509,9 @@ fi
 chmod 0600 "${MARKER_PATH}.new"
 mv -f -- "${MARKER_PATH}.new" "${MARKER_PATH}"
 
+if [[ -n "$BUNDLE_DIR" ]]; then
+    "$BINARY_PATH" runtime-maintenance prune || printf 'Old runtimes retained; cleanup could not complete.\n' >&2
+fi
 printf '\nInstalled command:\n  %s\n' "${COMMAND_PATH}"
 printf 'Platform executable:\n  %s\n' "${BINARY_PATH}"
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then

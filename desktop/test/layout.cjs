@@ -34,7 +34,8 @@ async function assertDashboardLayout(contents) {
       if (frameId === 'jobs-frame') {
         const label = group.querySelector(':scope > summary').getBoundingClientRect();
         const gap = card.getBoundingClientRect().top - label.bottom;
-        check(gap >= 6 && gap <= 7, 'Job section labels should have a six-pixel gap before their cards');
+        // Rect subtraction can round by a layout subpixel (1/64 CSS pixel).
+        check(gap >= 6 - 1 / 64 && gap <= 7 + 1 / 64, 'Job section labels should have a six-pixel gap before their cards');
       }
       check(Math.abs(card.getBoundingClientRect().top - clone.getBoundingClientRect().top) < 1,
         frameId + ': cards should share a row at wider widths');
@@ -81,7 +82,7 @@ async function assertDashboardLayout(contents) {
               wideTextSize = textSize;
               check(textSize >= 9.9 && textSize <= 10 && textButton.getBoundingClientRect().height >= 22,
                 'Roomy cards should have larger text and button padding');
-              check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 16,
+              check(card.querySelector('.actions .action-icon').getBoundingClientRect().width >= 16 - 1 / 64,
                 'Roomy cards should have a larger archive icon');
             } else if (width === 140) {
               check(actionGap <= 1, 'Narrow cards should reduce action gaps before shrinking text');

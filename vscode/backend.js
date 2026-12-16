@@ -11,6 +11,7 @@
  */
 
 const crypto = require('node:crypto');
+const { extractBundle, installRuntime } = require('./bundle');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -315,13 +316,22 @@ async function installBackend({
   const temporary = path.join(layout.binDir, `.cluster-watcher-download-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
   const backup = `${layout.executable}.previous-${process.pid}`;
   let replaced = false;
+  const staging = `${temporary}.bundle`;
+  let candidate = temporary;
+  let runtime;
   try {
     await downloadVerified(artifactUrl.href, temporary, target, { fetchImpl, onProgress });
-    if (platform !== 'win32') await fsp.chmod(temporary, 0o755);
-    await validate(temporary);
+    if (target.format === 'tar.gz') {
+      const bundle = await extractBundle(temporary, staging, target.executable);
+      candidate = bundle.executable;
+      runtime = bundle.runtime;
+    } else if (target.format) throw new Error('Unsupported backend archive format');
+    if (platform !== 'win32') await fsp.chmod(candidate, 0o755);
+    await validate(candidate);
     await beforeReplace();
+    if (runtime) await installRuntime(path.join(staging, runtime), path.join(layout.binDir, runtime));
     if (executableStat) await fsp.rename(layout.executable, backup);
-    await fsp.rename(temporary, layout.executable);
+    await fsp.rename(candidate, layout.executable);
     replaced = true;
     const manifest = {
       schema_version: INSTALL_MANIFEST_SCHEMA,
@@ -333,10 +343,13 @@ async function installBackend({
       executable: layout.executable,
       bin_dir: layout.binDir,
       installed_at: new Date().toISOString(),
+      runtime,
       system_path: ownership?.system_path || { kind: 'none' },
     };
     await writeInstallManifest(layout, manifest);
     await fsp.rm(backup, { force: true }).catch(() => {});
+    if (runtime) await new Promise(resolve => execFile(layout.executable, ['runtime-maintenance', 'prune'],
+      { timeout: 15000, windowsHide: true }, () => resolve()));
     return manifest;
   } catch (error) {
     if (replaced) await fsp.rm(layout.executable, { force: true }).catch(() => {});
@@ -344,6 +357,7 @@ async function installBackend({
     throw error;
   } finally {
     await fsp.rm(temporary, { force: true }).catch(() => {});
+    await fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -477,6 +491,16 @@ async function uninstallBackend(layout, options = {}) {
   let stat;
   try { stat = await fsp.lstat(layout.executable); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error(`Refusing to remove unsafe backend: ${layout.executable}`);
+  if (stat && ownership.runtime) {
+    const unused = await new Promise(resolve => execFile(layout.executable, ['runtime-maintenance', 'unused'],
+      { timeout: 15000, windowsHide: true }, (error, stdout) => resolve(error ? '' : String(stdout))));
+    for (const name of unused.trim().split(/\r?\n/)) {
+      if (!/^\.cluster-watcher-runtime-[a-f0-9]{32}$/.test(name)) continue;
+      const directory = path.join(layout.binDir, name);
+      const item = await fsp.lstat(directory);
+      if (item.isDirectory() && !item.isSymbolicLink()) await fsp.rm(directory, { recursive: true });
+    }
+  }
   if (stat) await fsp.unlink(layout.executable);
   await fsp.unlink(layout.manifest);
   return true;

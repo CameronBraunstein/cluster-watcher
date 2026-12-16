@@ -5,39 +5,51 @@
       "system": "linux",
       "architecture": "x86_64",
       "abi": "glibc>=2.17",
-      "artifact": "cluster-watcher-linux-x86_64"
+      "artifact": "cluster-watcher-linux-x86_64.tar.gz",
+      "executable": "cluster-watcher-linux-x86_64",
+      "format": "tar.gz"
     },
     {
       "system": "linux",
       "architecture": "aarch64",
       "abi": "glibc>=2.17",
-      "artifact": "cluster-watcher-linux-aarch64"
+      "artifact": "cluster-watcher-linux-aarch64.tar.gz",
+      "executable": "cluster-watcher-linux-aarch64",
+      "format": "tar.gz"
     },
     {
       "system": "macos",
       "architecture": "x86_64",
       "minimum_version": "12.0",
-      "artifact": "cluster-watcher-macos-x86_64"
+      "artifact": "cluster-watcher-macos-x86_64.tar.gz",
+      "executable": "cluster-watcher-macos-x86_64",
+      "format": "tar.gz"
     },
     {
       "system": "macos",
       "architecture": "aarch64",
       "minimum_version": "12.0",
-      "artifact": "cluster-watcher-macos-aarch64"
+      "artifact": "cluster-watcher-macos-aarch64.tar.gz",
+      "executable": "cluster-watcher-macos-aarch64",
+      "format": "tar.gz"
     },
     {
       "system": "windows",
       "architecture": "x86_64",
       "minimum_version": "10.0.17763",
-      "artifact": "cluster-watcher-windows-x86_64.exe",
-      "authentication": "ssh-key-or-agent"
+      "artifact": "cluster-watcher-windows-x86_64.exe.tar.gz",
+      "authentication": "ssh-key-or-agent",
+      "executable": "cluster-watcher-windows-x86_64.exe",
+      "format": "tar.gz"
     },
     {
       "system": "windows",
       "architecture": "aarch64",
       "minimum_version": "10.0.22000",
-      "artifact": "cluster-watcher-windows-aarch64.exe",
-      "authentication": "ssh-key-or-agent"
+      "artifact": "cluster-watcher-windows-aarch64.exe.tar.gz",
+      "authentication": "ssh-key-or-agent",
+      "executable": "cluster-watcher-windows-aarch64.exe",
+      "format": "tar.gz"
     }
   ]
 }

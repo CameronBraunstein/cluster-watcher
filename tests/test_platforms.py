@@ -77,7 +77,7 @@ class PlatformTests(TimedTestCase):
         manifest = json.loads((root / "release-platforms.json").read_text(encoding="utf-8"))
         artifacts = {target["artifact"] for target in manifest["targets"]}
         expected = {
-            standalone_artifact_name(system, architecture)
+            standalone_artifact_name(system, architecture) + ".tar.gz"
             for system, architecture in (
                 ("Linux", "x86_64"), ("Linux", "aarch64"),
                 ("Darwin", "x86_64"), ("Darwin", "aarch64"),
@@ -120,7 +120,7 @@ class PlatformTests(TimedTestCase):
         self.assertIn("--managed-python /tmp/cluster-watcher-build", linux)
         self.assertIn("/tmp/cluster-watcher-build/bin/python -m PyInstaller", linux)
         self.assertIn("--workpath /tmp/cluster-watcher-pyinstaller", linux)
-        self.assertIn('"dist/$ARTIFACT" --config clusters.example.toml list', linux)
+        self.assertIn('"dist/$ARTIFACT/$ARTIFACT" --config clusters.example.toml list', linux)
         self.assertNotIn("/opt/python/cp312-cp312/bin/python -m PyInstaller", linux)
         self.assertIn("if: runner.os == 'macOS'", steps["Build on macOS"])
         self.assertIn("if: runner.os == 'Windows'", steps["Build on Windows"])
@@ -135,7 +135,7 @@ class PlatformTests(TimedTestCase):
         self.assertIn("if: runner.os == 'Linux'", smoke)
         self.assertIn("docker run --rm", smoke)
         self.assertIn('"quay.io/pypa/manylinux2014_${{ inputs.linux-arch }}"', smoke)
-        self.assertIn('"dist/${{ inputs.artifact }}" --config clusters.example.toml list', smoke)
+        self.assertIn('"dist/${{ inputs.artifact }}/${{ inputs.artifact }}" --config clusters.example.toml list', smoke)
         self.assertNotIn("pip install", smoke)
         self.assertNotIn(".build-venv", smoke)
 

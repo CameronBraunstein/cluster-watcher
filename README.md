@@ -17,7 +17,7 @@ Cluster Watcher observes jobs and capacity. It does not submit jobs or choose a 
 
 ### 1. Install
 
-On Linux or macOS, the installer downloads and checks a standalone executable. Python is not required:
+On Linux or macOS, the installer downloads and verifies a standalone archive. Python is not required:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CameronBraunstein/cluster-watcher/master/install.sh | bash -s -- --add-to-path
@@ -223,6 +223,14 @@ In the VS Code Cluster Status view, all job bars start after the widest cluster 
 
 GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
 
+**Keyboard navigation:** in Cluster Status, use **Tab** and **Shift+Tab** to reach
+job-bar buttons, warning icons, and partition cards (including direct SSH host
+cards). A focused warning shows the same explanation as hovering; **Escape**
+dismisses it. Warnings and cards have visible keyboard-focus outlines. Cards
+remain expanded and do not act as buttons. Cards inside a collapsed cluster are
+skipped; focus the cluster heading and press **Enter** or **Space** to expand it.
+This behavior is shared by VS Code, the browser, and the desktop application.
+
 The browser now uses the same compact cluster groups and partition cards as the VS Code sidebar. It refreshes jobs and capacity independently every 15 seconds and remembers which groups and cards you have expanded. The former node-level dashboard is still available at `/legacy` on the same local server. A partition or cluster may be reachable while a particular wait probe is denied; the interface labels that result rather than turning it into a fake wait time.
 
 **Configure clusters** in the browser opens the `clusters.toml` file selected when the service started. The editor validates the complete TOML file before saving and refuses to overwrite a file changed in another editor since it was opened. **Reload from disk** discards your unsaved browser edits. After saving, restart Cluster Watcher to apply the new configuration. The editor is available only on the local, loopback-bound dashboard; do not put passwords or one-time codes in this file.
@@ -349,7 +357,7 @@ credential_group = "research-centre"
 control_persist = "8h"
 ```
 
-`cluster-watcher login` opens reusable SSH control sessions; `cluster-watcher sessions` shows their state. The VS Code sidebar offers per-cluster login controls and a group login when credentials are shared. The extension's service runs in tmux, so closing one VS Code window does not stop it. Sessions survive while their SSH masters remain alive; a machine reboot or expired site authentication still requires a new login. VS Code Remote SSH runs the extension and backend on the remote development host, so laptop and remote-host sessions are separate.
+`cluster-watcher login` opens reusable SSH control sessions; `cluster-watcher sessions` shows their state. Cluster Status offers per-cluster **Log in** controls. **Log into all machines on <group>** appears only when at least two machines in that credential group are confirmed logged out; it disappears when only one remains. This applies to VS Code, the browser, and the desktop app. The extension's service runs in tmux, so closing one VS Code window does not stop it. Sessions survive while their SSH masters remain alive; a machine reboot or expired site authentication still requires a new login. VS Code Remote SSH runs the extension and backend on the remote development host, so laptop and remote-host sessions are separate.
 
 Use **Log in** or `cluster-watcher login CLUSTER --only` for first-time setup, including password-only and key/agent clusters with no `interactive_auth` setting. Explicit login requests passwords, OTPs, or key passphrases only when SSH asks for them. A first-time connection shows **Trust this SSH host?** with OpenSSH's hostname and fingerprint; compare it with your administrator's published value before choosing **Trust Host**. OpenSSH saves the login host's key on the extension host. For a configured `submission_host`, login then checks that hop over the same connection and can request separate approval; its key is saved on the login node. Cancelling declines that connection, and an already-open login session is reused on retry. Terminal login supports the same confirmations. Existing SSH policies apply: changed keys need investigation, and `StrictHostKeyChecking=yes` requires keys to be provisioned beforehand.
 
@@ -410,6 +418,51 @@ Multiple login nodes, optional identity files, GPU/APU profiles, time limits, wa
 | Remove the installed command | `./uninstall.sh` (or `uninstall.ps1` on Windows). Configuration is preserved unless you request its removal. |
 
 The extension and standalone command can coexist. On the same host, as the same local user, and with matching cluster settings, they recognize the same OpenSSH control sessions. Details on binary naming, checksums, PATH changes, custom destinations, and uninstall behavior are in [the installation reference](REFERENCE.md#install).
+
+### Standalone packaging and updates
+
+Standalone builds now use PyInstaller's **one-folder** format. The installer
+extracts the release archive once, installing the executable and a uniquely
+named `.cluster-watcher-runtime-<build-id>/` directory beside it. Each command
+reuses those libraries; it does not create a `/tmp/_MEI…` directory. Python is
+still bundled, and the public `cluster-watcher` command and configuration paths
+are unchanged. Keep the executable and its runtime directory together if you
+copy an installation manually.
+
+Linux, macOS, and Windows release assets are now named, for example,
+`cluster-watcher-linux-x86_64.tar.gz` and
+`cluster-watcher-windows-x86_64.exe.tar.gz`. The shell/PowerShell installers and
+VS Code/desktop backend manager verify the archive's checksum and reject unsafe
+archive paths and links before extracting. They still accept older single-file
+releases. `tar` is required (included with supported Windows versions).
+
+An update installs a new runtime before switching the executable. It never
+replaces an older runtime's libraries, allowing existing processes to finish.
+Windows may refuse replacement of a running executable; stop it and retry if
+that happens. Linux installers attempt to prune verified unused runtimes older
+than ten minutes. You can repeat this check with:
+
+```bash
+cluster-watcher runtime-maintenance prune
+```
+
+Cleanup is deliberately conservative: active runtimes remain, and if process
+inspection is unavailable or incomplete, nothing is deleted. Shared or unknown
+filesystems are also retained, since another host may be using them. macOS and Windows
+currently retain old runtimes. Uninstallers likewise preserve runtimes whose
+usage cannot be verified; after all applications using that installation have
+stopped, these named runtime directories can be removed manually. This is
+storage per **installation/update**, rather than per CLI invocation.
+
+To switch an existing source installation, run
+`./install.sh --from-source --add-to-path` (Windows: `./install.ps1 -FromSource`).
+The running server keeps its existing runtime until restarted. No SSH-session
+reset is needed. This change does not automatically remove old `/tmp/_MEI…`
+leftovers; some may still belong to live applications.
+
+The [packaging benchmark](docs/packaging-benchmark.md) records timings, methodology,
+and a command for repeating the comparison. The one-file build option is kept
+only for that comparison, via `CLUSTER_WATCHER_BUILD_ONEFILE=1`.
 
 ## Scripts and agents
 

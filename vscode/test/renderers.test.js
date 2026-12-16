@@ -6,6 +6,30 @@ const path = require('node:path');
 const test = require('node:test');
 const { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, clusterLabelColumnWidth, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, renderJobsApiDisabled, renderLoading, jobGroup, jobKey, jobRef, renderWelcome, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, lifecycle, renderJobs, renderStatus, stateGroup, viewFreshness, waitCell } = require('../renderers');
 
+test('Cluster Status warnings and partition/host cards are named keyboard stops', () => {
+  const now = new Date().toISOString();
+  const html = renderStatus({ clusters: [
+    { name: 'slurm', error: 'Timed out', error_since: now, last_success_at: now,
+      partitions: [{ name: 'gpu', aggregate: true }] },
+    { name: 'condor', scheduler: 'condor', error: 'Disconnected', error_since: '2000-01-01T00:00:00Z',
+      partitions: [{ name: 'pool' }] },
+    { name: 'direct', scheduler: 'direct', direct_members: [{ name: 'host"<&' }] },
+  ] });
+  for (const severity of ['recent', 'stale']) {
+    assert.match(html, new RegExp(`<span class="cluster-warning cluster-warning-${severity} fast-hover" tabindex="0" role="img" aria-label="[^\"]+" data-fast-tooltip=`));
+  }
+  for (const label of ['gpu (aggregate) partition', 'pool partition', 'host&quot;&lt;&amp; host']) {
+    assert.ok(html.includes(`tabindex="0" aria-label="${label}"`), label);
+  }
+  const cards = html.match(/<article\b[^>]+>/g);
+  assert.equal(cards.length, 3);
+  for (const card of cards) {
+    assert.match(card, /tabindex="0"/);
+    assert.doesNotMatch(card, /role="button"|data-command=/);
+  }
+  assert.match(html, /\.partition-card:focus-visible,\.cluster-warning:focus-visible\{outline:2px solid var\(--vscode-focusBorder,#007fd4\)/);
+});
+
 test('first-collection loading views place service controls in the Cluster Status footer', () => {
   const jobs = renderLoading('My Jobs');
   assert.match(jobs, /role="status">Cluster Watcher is running\. Loading jobs/);
@@ -199,7 +223,7 @@ test('status shows every partition detail compactly without a card disclosure', 
     clusters: [{ name: 'cluster_0', host: 'login-02.example', reachable: true, user_jobs: { running: 3, pending: 1 }, partitions: [partition] }],
   });
 
-  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100" style="--availability-count-width:8ch">.*?<\/article>/s)[0];
+  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:8ch">.*?<\/article>/s)[0];
   assert.match(card, /<div class="card-summary-title partition-title"><span class="name">gpu-h100<\/span><span class="launchability"/);
   assert.match(card, /class="launch-block launch-wait-1"/);
   assert.match(card, /class="launch-block launch-blocked"[^>]*>×<\/span>/);
@@ -655,7 +679,7 @@ test('long availability fractions keep their complete value available on hover',
   };
   const html = renderStatus({ clusters: [{ name: 'large-cluster', reachable: true, partitions: [partition] }] });
 
-  assert.match(html, /<article class="card partition-card" data-partition="large" style="--availability-count-width:15ch">/);
+  assert.match(html, /<article class="card partition-card" data-partition="large"[^>]* style="--availability-count-width:15ch">/);
   assert.match(html, /aria-label="1234 of 12345 free" title="1234\/12345 Free">1234\/12345 Free<\/span>/);
   assert.match(html, /aria-label="2 of 7 free" title="2\/7 Free">2\/7 Free<\/span>/);
 });
@@ -741,7 +765,7 @@ test('Cluster Status replaces logged-out session details with scoped login actio
   assert.doesNotMatch(open, /alice@/);
   assert.doesNotMatch(open, /clusterWatcher\.login/);
   assert.match(closed, /data-command="clusterWatcher\.login" data-args="\[&quot;closed&quot;,false\]">Log in<\/button>/);
-  assert.match(closed, /data-command="clusterWatcher\.login" data-args="\[&quot;closed&quot;,true\]">Log into all machines on shared-site<\/button>/);
+  assert.doesNotMatch(closed, /Log into all machines/);
   assert.doesNotMatch(closed, /cluster-job-track|cluster-login-host|alice@b\.example/);
   assert.match(html, /b\.example: Permission denied/);
   assert.equal((html.match(/>Log in<\/button>/g) || []).length, 1);
@@ -756,6 +780,33 @@ test('Cluster Status replaces logged-out session details with scoped login actio
   ] });
   assert.match(fallback, /data-command="clusterWatcher\.login" data-args="\[&quot;fallback&quot;,false\]">Log in<\/button>/);
   assert.equal((fallback.match(/clusterWatcher\.login/g) || []).length, 1);
+});
+
+test('group login disappears as soon as only one group member remains logged out', () => {
+  const machines = [
+    { name: 'first', credential_group: 'shared', session_open: false },
+    { name: 'second', credential_group: 'shared', session_open: false },
+    { name: 'open', credential_group: 'shared', session_open: true },
+    { name: 'unknown', credential_group: 'shared' },
+    { name: 'other', credential_group: 'different', session_open: false },
+    { name: 'ungrouped', session_open: false },
+  ];
+  const payload = { clusters: machines.map(({ name }) => ({ name, partitions: [] })) };
+  const render = (snapshot = payload) => renderStatus(snapshot, {}, {}, { sessions: { machines } });
+  const together = render();
+  assert.equal((together.match(/>Log into all machines on shared<\/button>/g) || []).length, 2);
+  for (const name of ['first', 'second']) {
+    assert.ok(together.includes(`data-args="[&quot;${name}&quot;,true]">Log into all machines on shared`));
+  }
+  assert.doesNotMatch(together, />Log into all machines on different/);
+  // Still consider the second closed member before its snapshot has loaded.
+  assert.match(render({ overview_only: true, clusters: [{ name: 'first' }] }), /Log into all machines on shared/);
+  machines[1].session_open = true;
+  const oneLeft = render();
+  assert.doesNotMatch(oneLeft, /Log into all machines/);
+  assert.ok(oneLeft.includes('data-args="[&quot;first&quot;,false]">Log in'));
+  machines[0].session_open = true;
+  assert.doesNotMatch(render(), /Log into all machines/);
 });
 
 test('session dialog escapes SSH account text before placing it in the webview', () => {

@@ -495,3 +495,14 @@ extension. Release notes are in `CHANGELOG.md`.
 
 See the repository's main `README.md` for development, VSIX packaging,
 publishing, security, and SSH-session sharing details.
+
+### Standalone runtime installation
+
+New backend downloads are checksummed one-folder archives. The manager extracts
+an executable and an immutable `.cluster-watcher-runtime-<build-id>` directory
+once; subsequent commands reuse it without temporary `_MEI` extraction. The
+selected executable path stays the same. Updates preserve older runtime
+directories so running services keep their libraries. Verified idle old runtimes
+are pruned on Linux; shared filesystems, incomplete process inspection, macOS, and Windows retain
+them. See the root README's standalone packaging section for manual cleanup and
+migration from single-file builds. Older release manifests remain supported.

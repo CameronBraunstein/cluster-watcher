@@ -593,6 +593,7 @@ body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode
 .job-connection-warning{position:relative;z-index:11;flex:0 0 auto;margin-left:3px;color:var(--vscode-editorWarning-foreground,#d9a400);font-size:12px;line-height:1;cursor:help}
 .dependency-icon{display:inline-block;margin-left:2px;font-family:system-ui,sans-serif;font-weight:700;cursor:help}.dependency-icon.waiting{font-weight:400}.dependency-icon.satisfied{color:var(--cluster-watcher-green)}.dependency-icon.failed{color:var(--vscode-errorForeground)}
 .priority-context{display:flex;align-items:center;gap:5px;margin-top:6px;min-width:0}.priority-gauge{display:flex;align-items:center;flex:1 1 auto;min-width:54px;max-width:150px;cursor:help}.priority-track{position:relative;display:block;flex:1 1 auto;height:4px;border-radius:3px;background:linear-gradient(90deg,var(--vscode-editorError-foreground),var(--vscode-descriptionForeground) 50%,var(--cluster-watcher-green))}.priority-marker{position:absolute;top:-3px;width:2px;height:10px;transform:translateX(-1px);background:var(--vscode-foreground);box-shadow:0 0 0 1px var(--vscode-sideBar-background)}.priority-prominent{margin-top:5px}.priority-prominent .priority-track{height:6px}.priority-prominent .priority-marker{top:-3px;height:12px}.card[open] .card-summary-progress>.priority-prominent{display:none}.priority-help{color:var(--vscode-descriptionForeground);font-size:.8em;cursor:help}
+.partition-card:focus-visible,.cluster-warning:focus-visible{outline:2px solid var(--vscode-focusBorder,#007fd4);outline-offset:2px}
 .partition-card{padding:5px;container-type:inline-size}.partition-title{align-items:center;flex-wrap:wrap;gap:4px 7px}.partition-title>.name{flex:0 1 auto;margin-right:auto}.partition-title>.launchability{flex:0 0 auto;margin-left:0}.partition-specs{display:block;margin-top:3px;font-size:.72em;white-space:normal;overflow-wrap:anywhere}.gpu-model,.vram-spec,.thread-spec{cursor:help}.partition-availability{display:flex;align-items:center;gap:0;margin-top:4px;font-size:.72em}.partition-availability-label{box-sizing:border-box;flex:0 0 36px;width:36px;padding-right:2px;color:var(--vscode-descriptionForeground);text-align:left;white-space:nowrap}.partition-availability>.availability-cell{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);column-gap:2px;flex:1 1 auto;min-width:0}.partition-availability .availability-cell>.availability{width:100%;min-width:0}.partition-availability .availability-count{width:max-content;min-width:min(var(--availability-count-width),45cqw);max-width:100%;overflow:hidden;text-overflow:ellipsis}.times dd>.availability-cell{justify-content:flex-end}
 .direct-member-card .direct-unknown{display:block;height:100%;background:color-mix(in srgb,var(--vscode-foreground) 28%,transparent)}.direct-member-card .direct-run-count{flex:0 0 auto;white-space:nowrap;font-size:.72em}
 @keyframes partition-jump-highlight{0%,55%{box-shadow:0 0 0 2px #2563eb}100%{box-shadow:none}}.partition-card.jump-highlight{animation:partition-jump-highlight 1.5s ease-out both}
@@ -1220,7 +1221,7 @@ ${job.refresh_error}` : "";
         const nodeCounts = nodeAvailabilityCounts(partition);
         const countWidth = Math.max(`${idleGpus}/${gpuTotal} Free`.length, `${nodeCounts.idle}/${nodeCounts.total} Free`.length);
         const priority = scheduler === "condor" ? condorPoolShare(condorPriority) : partitionFairShare(partition.fair_share, shareError);
-        return `<article class="card partition-card${partition.aggregate ? " aggregate" : ""}" data-partition="${escapeHtml(partition.name)}" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${launchability}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${priority}<div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition))}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition))}</div></article>`;
+        return `<article class="card partition-card${partition.aggregate ? " aggregate" : ""}" data-partition="${escapeHtml(partition.name)}" tabindex="0" aria-label="${escapeHtml(name)} partition" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${launchability}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${priority}<div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition))}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition))}</div></article>`;
       }
       function unknownAvailabilityBar(kind, total) {
         const count = total == null ? "?" : Math.max(0, Number(total) || 0);
@@ -1241,7 +1242,7 @@ ${job.refresh_error}` : "";
         if (profile.vram_gb != null) specs.push(`<span class="vram-spec" data-fast-tooltip="VRAM: ${escapeHtml(profile.vram_gb)} GB">${escapeHtml(profile.vram_gb)} GB</span>`);
         if (profile.fp16_bf16_tensor_tflops != null) specs.push(`${escapeHtml(profile.fp16_bf16_tensor_tflops)} TFLOPS/s`);
         if (hardware.cpu_threads != null) specs.push(`<span class="thread-spec" data-fast-tooltip="CPU threads: ${escapeHtml(hardware.cpu_threads)}">${escapeHtml(Number(hardware.cpu_threads).toLocaleString())} threads</span>`);
-        return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" style="--availability-count-width:8ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span><span class="muted direct-run-count">${running} running</span></div><div class="muted partition-specs">${specs.join(" \xB7 ")}</div><div class="muted partition-specs">Direct SSH \xB7 fair share not applicable</div><div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${unknownAvailabilityBar("GPUs", hardware.gpu_count)}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${unknownAvailabilityBar("nodes", 1)}</div></article>`;
+        return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" tabindex="0" aria-label="${escapeHtml(name)} host" style="--availability-count-width:8ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span><span class="muted direct-run-count">${running} running</span></div><div class="muted partition-specs">${specs.join(" \xB7 ")}</div><div class="muted partition-specs">Direct SSH \xB7 fair share not applicable</div><div class="partition-availability"><span class="partition-availability-label">GPUs:</span>${unknownAvailabilityBar("GPUs", hardware.gpu_count)}</div><div class="partition-availability"><span class="partition-availability-label">Nodes:</span>${unknownAvailabilityBar("nodes", 1)}</div></article>`;
       }
       function condorPoolShare(rows) {
         if (!Array.isArray(rows) || !rows.length) return '<div class="muted">Pool share unavailable</div>';
@@ -1313,13 +1314,13 @@ ${estimate}`;
         if (session) return !session.session_open;
         return Boolean(cluster.login_required);
       }
-      function clusterLoginActions(cluster, session) {
+      function clusterLoginActions(cluster, session, groupLoginAvailable) {
         if (!clusterLoggedOut(cluster, session)) return "";
         const machine = String(session?.name || cluster.name);
         const buttons = [
           `<button class="button secondary compact-action" ${commandButtonAttributes("clusterWatcher.login", [machine, false])}>Log in</button>`
         ];
-        if (session?.credential_group) {
+        if (session?.credential_group && groupLoginAvailable) {
           buttons.push(`<button class="button secondary compact-action" ${commandButtonAttributes("clusterWatcher.login", [machine, true])}>Log into all machines on ${escapeHtml(session.credential_group)}</button>`);
         }
         return `<span class="cluster-login-actions">${buttons.join("")}</span>`;
@@ -1328,11 +1329,11 @@ ${estimate}`;
         const since = Date.parse(cluster.error_since || cluster.last_success_at || "");
         return Number.isFinite(since) && now - since <= 3 * 60 * 1e3 ? "recent" : "stale";
       }
-      function clusterSummary(cluster, session, now) {
+      function clusterSummary(cluster, session, now, groupLoginAvailable = false) {
         const clusterName = escapeHtml(cluster.name);
         const loggedOut = clusterLoggedOut(cluster, session);
         const hasBar = !loggedOut && !cluster.collecting && !(cluster.reachable === false && !(cluster.partitions || []).length);
-        const status = loggedOut ? clusterLoginActions(cluster, session) : cluster.collecting ? '<span class="cluster-collecting">Loading\u2026</span>' : hasBar ? clusterJobRatio(cluster.user_jobs, cluster.name, cluster.user_gpu_hours) : '<span class="cluster-collecting">Unavailable</span>';
+        const status = loggedOut ? clusterLoginActions(cluster, session, groupLoginAvailable) : cluster.collecting ? '<span class="cluster-collecting">Loading\u2026</span>' : hasBar ? clusterJobRatio(cluster.user_jobs, cluster.name, cluster.user_gpu_hours) : '<span class="cluster-collecting">Unavailable</span>';
         const error = cluster.error || cluster.resource_error;
         const warning = error ? (() => {
           const timeout = /timed?\s*out|timeout/i.test(String(error));
@@ -1348,7 +1349,7 @@ Refresh has failed for over 3 minutes.`;
           const since = Date.parse(cluster.error_since || cluster.last_success_at || "");
           const sinceAttribute = Number.isFinite(since) ? ` data-warning-since="${since}"` : "";
           const tooltip = escapeHtml(severity === "stale" ? staleDetail : detail);
-          return `<span class="cluster-warning cluster-warning-${severity} fast-hover" role="img" aria-label="${tooltip}" data-fast-tooltip="${tooltip}" data-stale-tooltip="${escapeHtml(staleDetail)}"${sinceAttribute}>${severity === "stale" ? "!" : "\u26A0"}</span>`;
+          return `<span class="cluster-warning cluster-warning-${severity} fast-hover" tabindex="0" role="img" aria-label="${tooltip}" data-fast-tooltip="${tooltip}" data-stale-tooltip="${escapeHtml(staleDetail)}"${sinceAttribute}>${severity === "stale" ? "!" : "\u26A0"}</span>`;
         })() : "";
         const mainClass = `cluster-summary-main${hasBar ? " cluster-summary-with-bar" : ""}${hasBar && warning ? " cluster-summary-with-warning" : ""}`;
         return `<span class="cluster-summary"><span class="${mainClass}"><span class="cluster-summary-name" title="${clusterName}">${clusterName}</span>${status}${warning}</span></span>`;
@@ -1357,10 +1358,21 @@ Refresh has failed for over 3 minutes.`;
         const asOf = Date.parse(payload.generated_at || "") || Date.now();
         const thresholds = payload.wait_threshold_minutes || DEFAULT_WAIT_THRESHOLDS_MINUTES;
         const sessions = new Map((server.sessions?.machines || []).map((session) => [String(session.name), session]));
+        const closedByGroup = /* @__PURE__ */ new Map();
+        for (const session of sessions.values()) {
+          if (session.credential_group && session.session_open === false) {
+            closedByGroup.set(session.credential_group, (closedByGroup.get(session.credential_group) || 0) + 1);
+          }
+        }
         const clusters = [];
         for (const cluster of payload.clusters || []) {
           const session = sessions.get(String(cluster.name));
-          const summary = clusterSummary(cluster, session, Date.now());
+          const summary = clusterSummary(
+            cluster,
+            session,
+            Date.now(),
+            session?.session_open === false && (closedByGroup.get(session.credential_group) || 0) > 1
+          );
           const rawKey = `cluster:${cluster.name}`;
           const disclosureKey = escapeHtml(rawKey);
           const open = openAttribute(disclosures, rawKey, true);

@@ -230,6 +230,14 @@ move_to_backup() {
     fi
 }
 
+# Ask the installed application which library directories are verifiably idle.
+# Old binaries do not support this command; in that case retain all runtimes.
+while IFS= read -r runtime; do
+    [[ "$runtime" =~ ^\.cluster-watcher-runtime-[a-f0-9]{32}$ ]] || continue
+    if [[ -d "$BIN_DIR/$runtime" && ! -L "$BIN_DIR/$runtime" ]]; then
+        mv -- "$BIN_DIR/$runtime" "$BACKUP_DIR/$runtime"
+    fi
+done < <("$BINARY_PATH" runtime-maintenance unused 2>/dev/null || true)
 move_to_backup "${BINARY_PATH}"
 move_to_backup "${COMMAND_PATH}"
 if [[ "${LEGACY_INSTALL}" -eq 1 ]]; then
@@ -244,4 +252,5 @@ fi
 move_to_backup "${MARKER_PATH}"
 
 printf '\nCluster Watcher was uninstalled.\n'
+printf 'Runtime directories still in use or not verifiably idle are preserved beside the command.\n'
 printf 'Recovery backup: %s\n' "${BACKUP_DIR}"

@@ -266,7 +266,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     shell_parser = subparsers.add_parser("shell", help="open a shell through an existing SSH session")
     shell_parser.add_argument("--timeout", type=int, default=15, help="session check timeout in seconds (default: 15)")
     shell_parser.add_argument("machine", metavar="MACHINE", help="configured machine name")
+    maintenance = subparsers.add_parser("runtime-maintenance", help="clean up verified unused standalone runtimes")
+    maintenance.add_argument("operation", choices=("prune", "unused"), nargs="?", default="prune")
     args = parser.parse_args(argv)
+    if args.command == "runtime-maintenance":
+        from .runtime_install import maintain_runtimes
+        return maintain_runtimes(args.operation)
     if args.command == "capabilities":
         print(json.dumps({
             "schema_version": 1,

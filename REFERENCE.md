@@ -73,8 +73,8 @@ the service instead of step 3; see [VS Code sidebar](#vs-code-sidebar).
 
 ### Prebuilt executable (recommended)
 
-**Linux and macOS** need only `bash`, `curl` (or `wget`), and OpenSSH; Python
-is not required. The installer downloads the executable for your OS and CPU
+**Linux and macOS** need `bash`, `tar`, `curl` (or `wget`), standard shell utilities,
+and OpenSSH; Python is not required. The installer downloads the standalone archive for your OS and CPU
 from the latest
 [GitHub Release](https://github.com/CameronBraunstein/cluster-watcher/releases),
 verifies its SHA-256 checksum, and installs `cluster-watcher` in
@@ -127,7 +127,7 @@ and standalone artifact is named `cluster-watcher`.
 <details>
 <summary><b>What the installers do</b> (files, PATH, managed profiles, aliases)</summary>
 
-By default `install.sh` downloads `cluster-watcher-<os>-<architecture>` and
+By default `install.sh` downloads `cluster-watcher-<os>-<architecture>.tar.gz` and
 `SHA256SUMS` from the GitHub Release (`--version TAG`, default latest) and
 refuses to install on a missing entry or checksum mismatch. It also works when
 piped into `bash`, since it then needs no checkout. `CLUSTER_WATCHER_REPO`
@@ -144,7 +144,14 @@ stable command shim in `~/.local/bin`:
 ```text
 cluster-watcher-linux-x86_64
 cluster-watcher
+.cluster-watcher-runtime-<build-id>/
 ```
+
+The immutable runtime directory holds the bundled interpreter and libraries.
+Keep it beside the executable. Commands reuse it without unpacking into `/tmp`;
+updates preserve older runtimes while they may still be in use. See
+[standalone packaging and updates](README.md#standalone-packaging-and-updates)
+for cleanup behavior and benchmarks. Older single-file releases remain supported.
 
 The `cluster-watcher` shim passes the native per-user `clusters.toml`
 automatically and selects the correct platform executable, so the command
@@ -194,7 +201,7 @@ Without installing, you can instead add an interactive-shell alias to a
 user-owned profile, using absolute paths to a checkout:
 
 ```bash
-alias cluster-watcher='/absolute/path/to/cluster-watcher/dist/cluster-watcher-linux-x86_64 --config /absolute/path/to/cluster-watcher/clusters.toml'
+alias cluster-watcher='/absolute/path/to/cluster-watcher/dist/cluster-watcher-linux-x86_64/cluster-watcher-linux-x86_64 --config /absolute/path/to/cluster-watcher/clusters.toml'
 ```
 
 Unlike the installer's command shim, an alias is generally unavailable to
@@ -1880,11 +1887,14 @@ and [GitHub's Azure OIDC guide](https://docs.github.com/en/actions/how-tos/secur
 ```bash
 python3 -m pip install --editable '.[standalone]'
 python3 -m PyInstaller --noconfirm --clean cluster-watcher.spec
-./dist/cluster-watcher-linux-x86_64 --config ./clusters.toml serve --jobs-api
+./dist/cluster-watcher-linux-x86_64/cluster-watcher-linux-x86_64 --config ./clusters.toml serve --jobs-api
 ```
 
-Artifacts are named `cluster-watcher-<os>-<architecture>` (`.exe` on
-Windows), for example `cluster-watcher-macos-aarch64`. PyInstaller is not a
+Executables are named `cluster-watcher-<os>-<architecture>` (`.exe` on
+Windows), for example `cluster-watcher-macos-aarch64`, inside a same-named build
+directory. Release archives add `.tar.gz` and include the runtime directory.
+Build an archive with `python3 scripts/package-standalone.py dist/NAME dist/NAME.tar.gz`.
+PyInstaller is not a
 cross-compiler, so CI builds each target natively. Linux release builds run
 entirely inside the matching `manylinux2014` container using a `uv`-managed
 CPython 3.12 interpreter and a container-local build environment. The image's

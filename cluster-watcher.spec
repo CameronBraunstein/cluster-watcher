@@ -1,8 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller recipe for a console-enabled, single-file Cluster Watcher."""
+"""PyInstaller recipe for a console-enabled, one-folder Cluster Watcher."""
 
 from pathlib import Path
 import sys
+import os
+import uuid
 
 
 project_root = Path(SPECPATH or ".").resolve()
@@ -32,14 +34,18 @@ analysis = Analysis(
     optimize=0,
 )
 python_archive = PYZ(analysis.pure)
+# Unique per build: installing updates never overwrites a running runtime.
+onefile = os.environ.get("CLUSTER_WATCHER_BUILD_ONEFILE") == "1"
+runtime_name = ".cluster-watcher-runtime-" + uuid.uuid4().hex
 
 executable = EXE(
     python_archive,
     analysis.scripts,
-    analysis.binaries,
-    analysis.datas,
+    *( [analysis.binaries, analysis.datas] if onefile else [] ),
     [],
     name=artifact_name,
+    exclude_binaries=not onefile,
+    contents_directory=runtime_name,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -53,3 +59,7 @@ executable = EXE(
     codesign_identity=None,
     entitlements_file=None,
 )
+
+if not onefile:
+    distribution = COLLECT(executable, analysis.binaries, analysis.datas,
+                           strip=False, upx=False, name=artifact_name)

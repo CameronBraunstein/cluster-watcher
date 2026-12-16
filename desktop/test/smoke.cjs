@@ -13,6 +13,7 @@ const { createDesktop, registerScheme } = require('../build/main.cjs');
 const { CancellationTokenSource } = require('../ui.cjs');
 const { assertDashboardLayout } = require('./layout.cjs');
 const { assertDashboardTooltips } = require('./tooltips.cjs');
+const { assertClusterKeyboardNavigation } = require('./accessibility.cjs');
 registerScheme();
 app.setName('Cluster Watcher');
 app.setDesktopName('org.clusterwatcher.Desktop.desktop');
@@ -38,7 +39,9 @@ const fixture = http.createServer((request, response) => {
     : request.url.startsWith('/api/v1/jobs')
       ? { schema_version: '1.0', generated_at: now, jobs: [{ cluster: 'demo', job_id: '42', name: 'Desktop smoke job', state: 'RUNNING', partition: 'gpu', gpu_count: 1, elapsed_seconds: 900, time_limit_seconds: 3600, submit_time: now }], clusters: [{ name: 'demo', reachable: true }] }
       : request.url.startsWith('/api/v1/snapshot')
-        ? { schema_version: '1.0', generated_at: now, clusters: [{ name: 'demo', reachable: true, user_jobs: { running: 1 }, partitions: [{
+        ? { schema_version: '1.0', generated_at: now, clusters: [{ name: 'demo', reachable: true,
+          error: 'Refresh timed out', error_since: now, last_success_at: now,
+          user_jobs: { running: 1 }, partitions: [{
           name: 'gpu', cpus: { total: 128 }, gpus: { total: 8, allocated: 4, idle: 4, schedulable_idle: 4,
             models: [{ name: 'NVIDIA H100', vram_gb: 80, fp16_bf16_tensor_tflops: 756 }] },
           node_states: { IDLE: 1, ALLOCATED: 1 }, nodes: [],
@@ -71,6 +74,8 @@ void (async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     assert.equal(rendered, true, 'Shared job and cluster cards did not render');
+    await assertClusterKeyboardNavigation(desktop.window.webContents);
+    console.log('Cluster Status keyboard navigation passed.');
     await assertDashboardLayout(desktop.window.webContents);
     await assertDashboardTooltips(desktop.window.webContents);
     const messages = await desktop.window.webContents.executeJavaScript(`(() => {

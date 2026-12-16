@@ -64,6 +64,10 @@ function Assert-SafeDirectory([string]$Label, [string]$Value) {
     $root = [IO.Path]::GetPathRoot($full)
     if ($full.TrimEnd('\') -eq $root.TrimEnd('\')) { throw "unsafe ${Label}: $full" }
     if ($full.TrimEnd('\') -eq $HOME.TrimEnd('\')) { throw "unsafe ${Label}: $full" }
+    if (Test-Path -LiteralPath $full) {
+        $item = Get-Item -LiteralPath $full -Force
+        if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "unsafe ${Label}: $full" }
+    }
     return $full
 }
 
@@ -124,7 +128,11 @@ try {
             throw "installation manifest is not recognized; use -Force to back it up"
         }
     }
-    foreach ($target in @($PrivateBinary, $Command, $ConfigPointer)) {
+    foreach ($target in @($PrivateBinary, $Command, $ConfigPointer, $Marker)) {
+        if (Test-Path -LiteralPath $target) {
+            $item = Get-Item -LiteralPath $target -Force
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "unsafe destination: $target" }
+        }
         if ((Test-Path -LiteralPath $target) -and -not $OwnedInstall -and -not $Force) {
             throw "command path already exists: $target (use -Force to back it up)"
         }
@@ -141,6 +149,8 @@ try {
     }
 
     $BuiltBinary = Join-Path $Temporary $Artifact
+    $BundleDir = $null
+    $RuntimeName = $null
     if ($FromSource) {
         if (-not $ProjectRoot) {
             throw "-FromSource must be run from a Cluster Watcher checkout"
@@ -155,28 +165,104 @@ try {
         $venvPython = Join-Path $venv "Scripts\python.exe"
         & $venvPython -m pip --disable-pip-version-check install "pyinstaller>=6.0,<7"
         & $venvPython -m PyInstaller --noconfirm --clean --distpath (Join-Path $Temporary "dist") --workpath (Join-Path $Temporary "build") $specification
-        $BuiltBinary = Join-Path $Temporary "dist\$Artifact"
+        $BundleDir = Join-Path $Temporary "dist\$Artifact"
+        $BuiltBinary = Join-Path $BundleDir $Artifact
     } else {
         $base = Get-ReleaseBase
         $checksums = Join-Path $Temporary "SHA256SUMS"
         Save-Url "$base/SHA256SUMS" $checksums
-        Save-Url "$base/$Artifact" $BuiltBinary
-        $line = Get-Content -LiteralPath $checksums | Where-Object { $_ -match ("\s\*?" + [regex]::Escape($Artifact) + '$') } | Select-Object -First 1
+        $DownloadArtifact = $Artifact
+        $archiveName = "$Artifact.tar.gz"
+        if (Get-Content -LiteralPath $checksums | Where-Object { $_ -match ("\s" + [regex]::Escape($archiveName) + '$') }) {
+            $DownloadArtifact = $archiveName
+            $BuiltBinary = Join-Path $Temporary $archiveName
+        }
+        Save-Url "$base/$DownloadArtifact" $BuiltBinary
+        $line = Get-Content -LiteralPath $checksums | Where-Object { $_ -match ("\s\*?" + [regex]::Escape($DownloadArtifact) + '$') } | Select-Object -First 1
         if (-not $line -or $line -notmatch '^([0-9a-fA-F]{64})\s') { throw "SHA256SUMS has no valid entry for $Artifact" }
         $expected = $Matches[1].ToLowerInvariant()
         $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $BuiltBinary).Hash.ToLowerInvariant()
         if ($actual -ne $expected) { throw "checksum mismatch for $Artifact (expected $expected, got $actual)" }
         Write-Host "Verified SHA-256 checksum."
+        if ($DownloadArtifact.EndsWith('.tar.gz')) {
+            $names = @(& tar.exe -tzf $BuiltBinary)
+            if ($LASTEXITCODE -ne 0) { throw "could not inspect release archive" }
+            $seen = @{}
+            foreach ($name in $names) {
+                $entry = $name.TrimEnd('/')
+                $parts = $entry.Split('/')
+                if ($entry -notmatch '^[A-Za-z0-9._/-]+$' -or $parts -contains '..' -or $parts -contains '.' -or $parts -contains '' -or $seen.ContainsKey($entry)) { throw "unsafe archive path: $entry" }
+                if ($parts[0] -ne $Artifact -and $parts[0] -notmatch '^\.cluster-watcher-runtime-[a-f0-9]{32}$') { throw "unexpected archive path: $entry" }
+                if ($parts[0] -eq $Artifact -and $parts.Length -ne 1) { throw "invalid executable path" }
+                $seen[$entry] = $true
+            }
+            $types = @(& tar.exe -tvzf $BuiltBinary)
+            if ($LASTEXITCODE -ne 0 -or ($types | Where-Object { $_ -notmatch '^[-d]' })) { throw "archive contains links or special files" }
+            $BundleDir = Join-Path $Temporary 'bundle'
+            New-Item -ItemType Directory -Path $BundleDir | Out-Null
+            & tar.exe -xzf $BuiltBinary -C $BundleDir
+            if ($LASTEXITCODE -ne 0) { throw "could not extract bundle" }
+            $BuiltBinary = Join-Path $BundleDir $Artifact
+        }
     }
 
     if (-not (Test-Path -LiteralPath $BuiltBinary -PathType Leaf)) { throw "build did not produce $Artifact" }
     & $BuiltBinary --help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "the executable failed its startup check" }
 
-    # Copy-Item reliably replaces an owned file on Windows PowerShell 5.1;
-    # Move-Item -Force does not consistently overwrite an existing target.
-    Copy-Item -LiteralPath $BuiltBinary -Destination $PrivateBinary -Force
-    Copy-Item -LiteralPath $BuiltBinary -Destination $Command -Force
+    if ($BundleDir) {
+        $runtimes = @(Get-ChildItem -LiteralPath $BundleDir -Directory -Force | Where-Object { $_.Name -match '^\.cluster-watcher-runtime-[a-f0-9]{32}$' })
+        if ($runtimes.Count -ne 1) { throw "expected exactly one runtime directory" }
+        $RuntimeName = $runtimes[0].Name
+        $destination = Join-Path $BinDir $RuntimeName
+        if (Test-Path -LiteralPath $destination) {
+            $items = @((Get-Item -LiteralPath $destination -Force)) + @(Get-ChildItem -LiteralPath $destination -Recurse -Force)
+            if ($items | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { throw "runtime contains unexpected links" }
+            $files = @(Get-ChildItem -LiteralPath $runtimes[0].FullName -Recurse -File -Force)
+            $existing = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Force)
+            if ($files.Count -ne $existing.Count) { throw "existing runtime differs; preserved it" }
+            foreach ($file in $files) {
+                $relative = $file.FullName.Substring($runtimes[0].FullName.Length + 1)
+                $target = Join-Path $destination $relative
+                if (-not (Test-Path -LiteralPath $target -PathType Leaf) -or (Get-FileHash $target).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "existing runtime differs; preserved it" }
+            }
+        } else {
+            $runtimeStage = "$destination.new-$([guid]::NewGuid().ToString('N'))"
+            try {
+                Copy-Item -LiteralPath $runtimes[0].FullName -Destination $runtimeStage -Recurse
+                Move-Item -LiteralPath $runtimeStage -Destination $destination
+            } finally {
+                Remove-Item -LiteralPath $runtimeStage -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+
+    # Stage both entry points. If Windows locks a running executable, restore
+    # any entry already moved and leave every old runtime in place.
+    $changed = @()
+    $backups = @{}
+    $nonce = [guid]::NewGuid().ToString('N')
+    try {
+        foreach ($target in @($PrivateBinary, $Command)) {
+            Copy-Item -LiteralPath $BuiltBinary -Destination "$target.new-$nonce"
+        }
+        foreach ($target in @($PrivateBinary, $Command)) {
+            if (Test-Path -LiteralPath $target) {
+                $backup = "$target.previous-$nonce"
+                Move-Item -LiteralPath $target -Destination $backup
+                $backups[$target] = $backup
+            }
+            Move-Item -LiteralPath "$target.new-$nonce" -Destination $target
+            $changed += $target
+        }
+    } catch {
+        foreach ($target in $changed) { Remove-Item -LiteralPath $target -Force }
+        foreach ($target in $backups.Keys) { Move-Item -LiteralPath $backups[$target] -Destination $target }
+        throw "Could not replace the executable. Stop running Cluster Watcher processes and retry. $($_.Exception.Message)"
+    } finally {
+        foreach ($target in @($PrivateBinary, $Command)) { Remove-Item -LiteralPath "$target.new-$nonce" -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($backup in $backups.Values) { Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue }
     [IO.File]::WriteAllText($ConfigPointer, $Config, (New-Object Text.UTF8Encoding($false)))
 
     $NeedsSetup = -not (Test-Path -LiteralPath $Config)
@@ -212,7 +298,7 @@ try {
         config_pointer = $ConfigPointer
         bin_dir = $BinDir
         config = $Config
-        profiles = $Profiles
+        runtime = $RuntimeName
         config_dir = $ConfigDir
         state = $StateDir
         path_added = $PathAdded

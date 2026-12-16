@@ -51,8 +51,8 @@ if ($StateDir.TrimEnd('\') -eq $stateRoot.TrimEnd('\') -or $StateDir.TrimEnd('\'
 }
 $ConfigDir = [IO.Path]::GetFullPath([string]$manifest.config_dir)
 $config = [IO.Path]::GetFullPath([string]$manifest.config)
-$profiles = [IO.Path]::GetFullPath([string]$manifest.profiles)
-foreach ($target in @($config, $profiles)) {
+$profiles = if ($manifest.profiles) { [IO.Path]::GetFullPath([string]$manifest.profiles) } else { $null }
+foreach ($target in (@($config, $profiles) | Where-Object { $_ })) {
     if ([IO.Path]::GetDirectoryName($target).TrimEnd('\') -ine $ConfigDir.TrimEnd('\')) {
         throw "installation manifest contains a configuration path outside $ConfigDir"
     }
@@ -89,3 +89,5 @@ foreach ($target in $targets | Select-Object -Unique) {
 }
 
 Write-Host "Recovery backup: $backup"
+
+Write-Host "Runtime directories are retained for running applications; remove them only after those applications exit."

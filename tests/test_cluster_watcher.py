@@ -141,7 +141,7 @@ config_path = "/home/alice/clusters.toml"
         self.assertIn("browser.html", project["tool"]["setuptools"]["package-data"]["clusterwatcher"])
         self.assertIn('"browser.html"', specification)
         self.assertNotIn("gpu_profiles.toml", specification)  # Personal config, never bundled.
-        self.assertNotIn("COLLECT(", specification)  # EXE receives data directly in one-file mode.
+        self.assertIn("COLLECT(", specification)  # Libraries are installed once in onedir mode.
 
     @unittest.skipIf(os.name == "nt", "POSIX installer is tested on Linux and macOS")
     def test_install_script_is_executable_safe_and_has_working_help(self):

@@ -4,6 +4,10 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+- Install standalone backends as one-folder archives, reusing bundled libraries
+  across commands and preserving older runtimes during updates. Includes updated
+  installers, safe archive handling, and a reproducible startup benchmark.
+
 ## 0.2.5 - 2026-12-06
 
 - Connect through configured SSH tunnels to a remote Cluster Watcher service,
