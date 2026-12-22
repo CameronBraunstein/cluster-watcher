@@ -13,6 +13,7 @@ import threading
 from typing import Callable, TextIO
 
 from .models import Machine
+from .keyring_password import KeyringPasswordError, lookup_login_password
 from .askpass import ASKPASS_MODE_ENVIRONMENT_VARIABLE
 from .platforms import supports_ssh_multiplexing, user_runtime_token
 from .ssh import select_login_machine, session_status, start_interactive_session, verify_submission_host
@@ -105,6 +106,7 @@ class CredentialBroker:
         self._host_key_prompt = host_key_prompt
         self._credential_prompt = credential_prompt
         self.cancelled = False
+        self.error: KeyringPasswordError | None = None
         self._otp = ""
         self._credential_lock = threading.Lock()
         self._stop = threading.Event()
@@ -212,6 +214,12 @@ class CredentialBroker:
         if kind and self._credential_prompt and not value:
             try:
                 value = self._credential_prompt(kind, prompt)
+            except KeyringPasswordError as exc:
+                # Surface a sanitized provider error in the login result, not
+                # a traceback from this socket-serving thread or a new dialog.
+                self.error = exc
+                self.cancelled = True
+                return ""
             except (CredentialPromptCancelled, EOFError):
                 self.cancelled = True
                 return ""
@@ -343,8 +351,8 @@ def establish_login_sessions(
 ) -> list[tuple[Machine, RuntimeError]]:
     """Explicit login for keys, passwords, or MFA, including submission-host trust.
 
-    Unlike automatic MFA startup, this runs only at the user's login request.
-    Credentials are requested on demand by SSH. Open masters are reused while
+    Used for explicit login and for credential groups/keyring references at
+    startup. Credentials are requested on demand by SSH. Open masters are reused while
     submission hops are still checked, allowing a failed second hop to recover.
     """
     confirm = secret_prompt or _terminal_host_key_prompt
@@ -358,8 +366,16 @@ def establish_login_sessions(
         groups.setdefault(key, []).append(machine)
     for group in groups.values():
         current = group[0]
+        saved_password_used = False
 
         def request(kind: str, prompt: str) -> str:
+            """Resolve passwords lazily; OTPs and passphrases stay interactive."""
+            nonlocal saved_password_used
+            if kind == "password":
+                password = lookup_login_password(current, broker._stop)
+                if password is not None:
+                    saved_password_used = True
+                    return password
             return _secret(kind, f"{current.name} ({current.host}): {prompt}", secret_prompt)
 
         with CredentialBroker("", confirm, request) as broker:
@@ -370,15 +386,25 @@ def establish_login_sessions(
                         try:
                             start_interactive_session(current, timeout, broker.environment())
                         except RuntimeError as exc:
+                            if broker.error is not None:
+                                raise broker.error from None
                             # Only retry an OTP we actually requested. A password-only
                             # failure must not invent an OTP or reuse a wrong password.
                             if not broker._otp or broker.cancelled or not _authentication_failed(exc):
                                 raise
                             broker.update_otp("")
                             start_interactive_session(current, timeout, broker.environment())
+                        if broker.error is not None:
+                            raise broker.error
                     verify_submission_host(current, timeout, confirm)
                 except RuntimeError as exc:
-                    errors.append((original, exc))
+                    error = broker.error or exc
+                    if saved_password_used and _authentication_failed(error):
+                        error = RuntimeError(
+                            f"{error}\nIf your password changed, update the password_keyring entry; "
+                            "authentication can also be rejected by an expired OTP or site access policy."
+                        )
+                    errors.append((original, error))
                 finally:
                     broker.update_otp("")
     return errors
@@ -391,8 +417,9 @@ def establish_interactive_sessions(
 
     Ungrouped machines preserve OpenSSH's normal terminal prompting unless a
     graphical ``secret_prompt`` is supplied; graphical clients use the same
-    private askpass broker for a one-machine group. Named groups prompt once
-    for a shared password and separately for each host's single-use OTP. A
+    private askpass broker for a one-machine group. Named groups look up a
+    saved password or prompt once, only when SSH asks, and separately request
+    each host's single-use OTP when required. A
     rejection refreshes only that host's OTP and retries it once. Verified
     control masters are excluded before any credential prompt, allowing
     separate CLI processes to reuse a dashboard or earlier command's active
@@ -418,6 +445,19 @@ def establish_interactive_sessions(
     machines = selected
     completed_groups: set[str] = set()
     for machine in machines:
+        if machine.password_keyring or machine.credential_group:
+            if machine.credential_group in completed_groups:
+                continue
+            if machine.credential_group:
+                completed_groups.add(machine.credential_group)
+                group_machines = [candidate for candidate in machines
+                                  if candidate.credential_group == machine.credential_group]
+            else:
+                group_machines = [machine]
+            # Saved passwords are retrieved only when SSH asks. In particular,
+            # password-only services never receive a speculative OTP dialog.
+            errors.extend(establish_login_sessions(group_machines, timeout, secret_prompt))
+            continue
         if machine.credential_group is None and secret_prompt is None:
             try:
                 start_interactive_session(machine, timeout)
@@ -430,9 +470,4 @@ def establish_interactive_sessions(
             # password-only sites simply ignore the supplied OTP.
             errors.extend(_start_credential_group([machine], timeout, secret_prompt))
             continue
-        if machine.credential_group in completed_groups:
-            continue
-        completed_groups.add(machine.credential_group)
-        group_machines = [candidate for candidate in machines if candidate.credential_group == machine.credential_group]
-        errors.extend(_start_credential_group(group_machines, timeout, secret_prompt))
     return errors

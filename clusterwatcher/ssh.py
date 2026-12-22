@@ -175,6 +175,10 @@ def start_interactive_session(machine: Machine, timeout: int, askpass_environmen
             "use an SSH key/agent or run Cluster Watcher in WSL"
         )
     command = ["ssh", *_connection_options(machine, timeout, batch_mode=False), "-N", "-f", f"{machine.username}@{machine.host}"]
+    if machine.password_keyring or machine.credential_group:
+        # A stale saved password must not be submitted repeatedly by OpenSSH.
+        # The broker can still retry one genuinely requested OTP separately.
+        command[1:1] = ["-o", "NumberOfPasswordPrompts=1"]
     run_options: dict[str, object] = {}
     if askpass_environment is not None:
         run_options = {

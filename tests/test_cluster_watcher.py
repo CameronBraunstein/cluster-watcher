@@ -954,31 +954,32 @@ config_path = "/home/alice/clusters.toml"
         self.assertNotIn("shared-password", askpass_environment.values())
         self.assertNotIn("123456", askpass_environment.values())
 
+    def _askpass_response(self, environment, challenge):
+        """Simulate a remote SSH challenge through the real private broker."""
+        from clusterwatcher.credentials import ASKPASS_PROGRAM
+        return subprocess.run([sys.executable, str(ASKPASS_PROGRAM), challenge],
+                              env={**os.environ, **environment}, capture_output=True,
+                              text=True, timeout=2, check=True).stdout
+
+    @patch("clusterwatcher.credentials.lookup_login_password", return_value=None)
     @patch("clusterwatcher.credentials.session_status", return_value={"session_open": False})
     @patch("clusterwatcher.credentials.start_interactive_session")
     @patch("clusterwatcher.credentials.getpass.getpass", side_effect=["shared-password", "cluster_1-otp", "cluster_2-otp", "cluster_3-otp"])
-    def test_credential_group_shares_password_but_prompts_for_each_otp(self, getpass_mock, start_session, _status):
+    def test_credential_group_shares_password_but_prompts_for_each_otp(self, getpass_mock, start_session, _status, lookup):
         from clusterwatcher.credentials import establish_interactive_sessions
-
-        machines = [
-            Machine(name, f"{name.lower()}.example", "alice", interactive_auth=True, credential_group="shared")
-            for name in ("CLUSTER_1", "CLUSTER_2", "Cluster_3")
-        ]
-
-        with patch("clusterwatcher.credentials.CredentialBroker") as broker_type:
-            broker = broker_type.return_value.__enter__.return_value
-            broker.environment.return_value = {"ASKPASS": "socket"}
-            self.assertEqual(establish_interactive_sessions(machines, 5), [])
+        machines = [Machine(name, f"{name.lower()}.example", "alice", interactive_auth=True,
+                            credential_group="shared") for name in ("CLUSTER_1", "CLUSTER_2", "Cluster_3")]
+        responses = []
+        def authenticate(machine, timeout, environment):
+            self.assertEqual(self._askpass_response(environment, "Password:"), "shared-password")
+            responses.append(self._askpass_response(environment, "OTP:"))
+            self.assertNotIn("shared-password", environment.values())
+        start_session.side_effect = authenticate
+        self.assertEqual(establish_interactive_sessions(machines, 5), [])
         self.assertEqual(getpass_mock.call_count, 4)
         self.assertEqual(start_session.call_count, 3)
-        self.assertEqual(
-            [call.args[0] for call in broker.update_otp.call_args_list],
-            ["cluster_1-otp", "", "cluster_2-otp", "", "cluster_3-otp", ""],
-        )
-        for call in start_session.call_args_list:
-            environment = call.args[2]
-            self.assertNotIn("shared-password", environment.values())
-            self.assertFalse(any("otp" in value for value in environment.values()))
+        self.assertEqual(responses, ["cluster_1-otp", "cluster_2-otp", "cluster_3-otp"])
+        lookup.assert_called_once()
 
     @patch("clusterwatcher.credentials.session_status", return_value={"session_open": False})
     @patch("clusterwatcher.credentials.start_interactive_session")
@@ -1000,30 +1001,29 @@ config_path = "/home/alice/clusters.toml"
         self.assertEqual([kind for kind, _message in prompts], ["password", "otp"])
         start_session.assert_called_once_with(machine, 5, {"ASKPASS": "socket"})
 
+    @patch("clusterwatcher.credentials.lookup_login_password", return_value=None)
     @patch("clusterwatcher.credentials.session_status", return_value={"session_open": False})
     @patch("clusterwatcher.credentials.start_interactive_session")
     @patch("clusterwatcher.credentials.getpass.getpass", side_effect=["shared-password", "cluster_1-otp", "expired", "fresh", "cluster_3-otp"])
-    def test_rejected_machine_otp_is_refreshed_and_only_that_host_retried(self, getpass_mock, start_session, _status):
+    def test_rejected_machine_otp_is_refreshed_and_only_that_host_retried(self, getpass_mock, start_session, _status, lookup):
         from clusterwatcher.credentials import establish_interactive_sessions
-
-        machines = [
-            Machine(name, f"{name.lower()}.example", "alice", interactive_auth=True, credential_group="shared")
-            for name in ("CLUSTER_1", "CLUSTER_2", "Cluster_3")
-        ]
-        start_session.side_effect = [None, RuntimeError("Permission denied (keyboard-interactive)"), None, None]
-
-        with patch("clusterwatcher.credentials.CredentialBroker") as broker_type:
-            broker = broker_type.return_value.__enter__.return_value
-            broker.environment.return_value = {"ASKPASS": "socket"}
-            self.assertEqual(establish_interactive_sessions(machines, 5), [])
+        machines = [Machine(name, f"{name.lower()}.example", "alice", interactive_auth=True,
+                            credential_group="shared") for name in ("CLUSTER_1", "CLUSTER_2", "Cluster_3")]
+        responses = []
+        def authenticate(machine, timeout, environment):
+            self.assertEqual(self._askpass_response(environment, "Password:"), "shared-password")
+            otp = self._askpass_response(environment, "OTP:")
+            responses.append(otp)
+            if otp == "expired":
+                raise RuntimeError("Permission denied (keyboard-interactive)")
+        start_session.side_effect = authenticate
+        self.assertEqual(establish_interactive_sessions(machines, 5), [])
         self.assertEqual(getpass_mock.call_count, 5)
         self.assertEqual(start_session.call_count, 4)
         self.assertEqual(start_session.call_args_list[1].args[0].name, "CLUSTER_2")
         self.assertEqual(start_session.call_args_list[2].args[0].name, "CLUSTER_2")
-        self.assertEqual(
-            [call.args[0] for call in broker.update_otp.call_args_list],
-            ["cluster_1-otp", "", "expired", "fresh", "", "cluster_3-otp", ""],
-        )
+        self.assertEqual(responses, ["cluster_1-otp", "expired", "fresh", "cluster_3-otp"])
+        lookup.assert_called_once()
 
     @patch("clusterwatcher.credentials.start_interactive_session")
     @patch("clusterwatcher.credentials.getpass.getpass")

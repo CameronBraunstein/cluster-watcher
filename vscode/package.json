@@ -252,6 +252,8 @@
   "scripts": {
     "build:browser": "node scripts/build-browser-ui.js",
     "test": "node scripts/build-browser-ui.js --check && node --test test/*.test.js",
+    "posttest": "node ../scripts/prune-artifacts.cjs --apply",
+    "posttest:integration": "node ../scripts/prune-artifacts.cjs --apply",
     "test:integration": "node test/integration/run.js",
     "package": "node scripts/check-publish.js && vsce package --no-dependencies",
     "publish": "node scripts/check-publish.js && vsce publish --no-dependencies"

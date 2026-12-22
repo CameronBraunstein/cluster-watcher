@@ -287,6 +287,12 @@ def load_config(path: Path) -> list[Machine]:
             raise ValueError(f"machine {name!r} has an invalid credential_group")
         if credential_group is not None and not interactive_auth:
             raise ValueError(f"machine {name!r} requires interactive_auth=true when credential_group is set")
+        password_keyring = raw.get("password_keyring")
+        if password_keyring is not None and (
+            not isinstance(password_keyring, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", password_keyring)
+        ):
+            raise ValueError(f"machine {name!r} password_keyring must be a short entry name (letters, digits, dot, dash, underscore)")
         raw_log_roots = raw.get("job_log_roots", [])
         if not isinstance(raw_log_roots, list) or any(
             not isinstance(root, str) or not root.strip() or "\x00" in root or "\n" in root
@@ -332,6 +338,7 @@ def load_config(path: Path) -> list[Machine]:
                     submission_host=submission_host,
                     scheduler=scheduler,
                     direct_hardware=direct_hardware,
+                    password_keyring=password_keyring,
                 )
             )
     if names.intersection(tunnel.name for tunnel in tunnels):
@@ -343,6 +350,7 @@ def load_config(path: Path) -> list[Machine]:
     storage = _storage_targets(data, names, machines)
     machines = [replace(machine, storage=storage.get(machine.name, ())) for machine in machines]
     group_usernames: dict[str, str] = {}
+    group_keyrings: dict[str, str] = {}
     for machine in machines:
         if machine.credential_group is None:
             continue
@@ -352,6 +360,15 @@ def load_config(path: Path) -> list[Machine]:
                 f"credential group {machine.credential_group!r} must use one username "
                 f"(found {prior_username!r} and {machine.username!r})"
             )
+        if machine.password_keyring is not None:
+            prior_reference = group_keyrings.setdefault(machine.credential_group, machine.password_keyring)
+            if prior_reference != machine.password_keyring:
+                raise ValueError(f"credential group {machine.credential_group!r} must use one password_keyring")
+    # Resolve before filtering login targets, so --only inherits the same
+    # reference as a whole-group login. Hidden machines do not supply secrets.
+    machines = [replace(machine, password_keyring=group_keyrings.get(
+        machine.credential_group, machine.password_keyring,
+    )) for machine in machines]
     parse_gpu_profiles(data, path, names)
     return machines
 

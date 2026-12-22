@@ -524,6 +524,61 @@ control_persist = "8h"
 
 Use **Log in** or `cluster-watcher login CLUSTER --only` for first-time setup, including password-only and key/agent clusters with no `interactive_auth` setting. Explicit login requests passwords, OTPs, or key passphrases only when SSH asks for them. A first-time connection shows **Trust this SSH host?** with OpenSSH's hostname and fingerprint; compare it with your administrator's published value before choosing **Trust Host**. OpenSSH saves the login host's key on the extension host. For a configured `submission_host`, login then checks that hop over the same connection and can request separate approval; its key is saved on the login node. Cancelling declines that connection, and an already-open login session is reused on retry. Terminal login supports the same confirmations. Existing SSH policies apply: changed keys need investigation, and `StrictHostKeyChecking=yes` requires keys to be provisioned beforehand.
 
+SSH login errors are shown as reported by SSH. Cluster Watcher does not infer maintenance or disable login buttons from banner wording: messages vary by site, and exit code `255` does not distinguish maintenance from authentication or connection failures. Consult your cluster's status page or administrator for the cause; a saved password does not prove that authentication succeeded.
+
+### Save a cluster password in your desktop keyring (Linux)
+
+A `credential_group` automatically doubles as the default keyring entry name: `credential_group = "mpcdf"` looks for the saved `mpcdf` password for your configured username. **No `password_keyring` field is needed.** If the entry or keyring is unavailable, Cluster Watcher prompts for the password normally. Set `password_keyring` only to override the entry name or use a saved password without a credential group; an explicit reference takes precedence and is required to resolve successfully. Password-only logins need no cluster-password dialog; MFA logins still ask for the OTP **only when SSH requests it**. Keys/agents and existing SSH sessions take precedence and need no keyring lookup. This works through the shared backend used by terminal login, VS Code, and the desktop app. The browser continues to use its existing session/login controls; the HTTP API never returns a password.
+
+1. Use the existing **system libsecret runtime (0.19 or newer)** and a running, unlocked Secret Service provider such as GNOME Keyring on the machine that performs SSH login. Cluster Watcher calls `libsecret-1.so.0` directly through Python's built-in `ctypes`. No `secret-tool`, `libsecret-tools`, PyGObject, development headers, or extra Python package is required. The standalone binary uses the same adapter. If libsecret and the keyring are already installed, you need no sudo or additional installation.
+
+   The keyring must be accessible on your user's desktop D-Bus session. It may unlock at desktop sign-in or show its own unlock dialog. This initial adapter supports Linux Secret Service; it does not yet support macOS Keychain or Windows Credential Manager. If the runtime is missing, ask your administrator to provide it; Cluster Watcher reports that explicitly and never falls back to plaintext storage.
+
+2. With the updated backend installed, save your password in a terminal:
+
+   ```bash
+   cluster-watcher keyring store mpcdf
+   ```
+
+   Enter your **cluster password**, not an OTP, twice at the hidden prompts. `mpcdf` is an entry name you choose. This creates or updates the entry in your default persistent keyring without changing TOML or connecting to a cluster. The username defaults to the unique username among machines whose `credential_group` or `password_keyring` matches `mpcdf`. If the credential group already exists, saving under its name is enough to enable automatic lookup on your next login. Missing or conflicting matches produce an error before prompting. To override the username, or work without a config file, use `cluster-watcher keyring store mpcdf --username cbraunst`. There is intentionally no password command-line argument or command to print saved passwords; storage aborts if the terminal cannot hide input.
+
+   During development, run `python3 -m clusterwatcher keyring store mpcdf --username cbraunst` from the checkout, or first install the updated backend with `./install.sh --from-source --add-to-path`. Passwords saved previously with the documented `secret-tool` attributes remain compatible; removing that executable does not delete keyring entries.
+
+3. Keep your existing credential group in `clusters.toml`; a matching keyring entry needs no extra setting:
+
+   ```toml
+   [[machine]]
+   name = "raven"
+   host = "raven01i.mpcdf.mpg.de"
+   username = "cbraunst"
+   interactive_auth = true
+   credential_group = "mpcdf"
+   # Optional override, only if the saved entry has a different name:
+   # password_keyring = "my-other-entry"
+   ```
+
+   Edit your existing entry rather than adding a duplicate; keep any alternate hosts and other settings. The default also applies with `login --only`. An explicit `password_keyring` on any group member is inherited by the others and overrides the group-name lookup; explicit references within a group must agree. For a password-only cluster without a shared credential group, set `password_keyring` to the saved entry name. `interactive_auth = true` enables login at automatic startup; explicit `login` also works without that flag. References are 1–128 characters using letters, digits, dot, dash, or underscore, starting with a letter or digit. The lookup attributes are exactly `application=cluster-watcher`, your configured `username`, and `credential=<password_keyring or credential_group>`. Config loading and the setup wizard never retrieve passwords; lookup happens only when SSH asks for one. Groups created through the wizard get the same default automatically.
+
+4. With the updated backend installed, log in normally:
+
+   ```bash
+   cluster-watcher login raven --only
+   ```
+
+   Or use the sidebar's **Log in** button. Restart an already-running server to apply configuration changes. If developing from source, install the changed backend with `./install.sh --from-source --add-to-path` before testing the installed application.
+
+**Password rotation:** change your password through your cluster's normal process, then repeat the same `cluster-watcher keyring store` command to replace the saved value. Each new login operation reads the current entry; no TOML edit is needed. A password is shared only within that login operation, and OTPs are never saved. Already-authenticated SSH sessions continue to be reused. To return a group to manual password prompts, clear its same-named saved entry. If you configured an explicit `password_keyring`, also remove that field from the group members (removing it alone restores the group-name fallback):
+
+```bash
+cluster-watcher keyring clear mpcdf
+```
+
+Both commands use the selected configuration (`--config PATH` before `keyring` overrides it). Only the username is inferred; the entry name is unchanged. If a group uses a different `password_keyring` name, pass that entry name. The clear command uses the same username default/override and removes unlocked matching entries; if nothing was removed, it reports that the entry may be absent or locked. It does not erase the whole keyring.
+
+**If lookup fails:** the implicit credential-group lookup falls back to a normal password prompt when the entry is missing, libsecret/Secret Service is unavailable, or the password cannot be retrieved or validated. An **explicit** `password_keyring` instead reports an error without falling back or trying the group name. Cancellation stops login rather than opening a new password prompt. Keyring operations have a 60-second timeout and use native cancellation. Unlock the keyring in your desktop's password manager and retry. A saved password that SSH rejects does not trigger a manual-password fallback and is not repeatedly retried by SSH; if an OTP was requested, one fresh-code retry remains possible. Authentication rejection can also mean maintenance or an account restriction, not necessarily a wrong password.
+
+VS Code Remote SSH needs the keyring on the **remote extension host**, not your laptop. When tunneling to a Cluster Watcher service, configure credentials on the host performing the cluster login. A headless/tmux session may lack access to your desktop's Secret Service; having the library installed does not unlock a keyring. Use interactive login or an institution-approved key/agent there if a keyring session is unavailable. Second-hop `submission_host` authentication remains noninteractive and is not supplied this saved password.
+
 The sidebar checks the lightweight `/api/v1/service` endpoint to see whether that local process is running. A single slow check shows **Service check timed out; retrying…** while keeping the current views; the third consecutive timeout marks it offline. A definite connection refusal marks it offline immediately. The SSH session inventory can also confirm that the service is reachable when the identity check is slow. A timed-out cluster snapshot keeps the last Cluster Status visible with a warning; before the first snapshot, it stays on Loading and retries. This prevents a busy host from briefly collapsing My Jobs and Cluster Status. If the sidebar reports repeated timeouts, compare `curl --max-time 10 http://127.0.0.1:8080/api/v1/service` with your configured `clusterWatcher.backendUrl` and check whether the host or tmux service is overloaded.
 
 If scheduler commands run on a submission host behind the login node, set `submission_host` on that machine. Cluster Watcher authenticates to `host` once, then SSHes from there to `submission_host` for status, jobs, logs, commands, and shells:
@@ -654,3 +709,21 @@ Sidebar styling updates require the updated extension and a reload of the Extens
 The VS Code sidebar renderer is shared with the browser. After editing `vscode/renderers.js` or `vscode/browser-entry.js`, rebuild the checked-in browser asset with `cd vscode && npm ci && npm run build:browser`. The extension tests check that this asset matches the source and builds identically from the repository root or the extension directory. Normal source installs and standalone builds use the bundled asset and do not require Node.js.
 
 The [original project icon](vscode/media/LICENSE.txt) is CC0-1.0. Cluster Watcher itself is licensed under [GPL-3.0-or-later](LICENSE).
+
+### Automatic cleanup of development artifacts
+
+Successful `npm test` runs in `vscode/` or `desktop/` automatically prune superseded generated artifacts. Cleanup also runs after successful VS Code integration tests, desktop smoke tests, and desktop packaging commands. It retains:
+
+- The newest **complete** downloaded VS Code test runtime per platform/architecture in `vscode/.vscode-test/`.
+- The newest desktop installer per platform/architecture/file format in `desktop/dist/`.
+
+Older Linux `*-unpacked` bundles are removed only when they are at least a day old and a matching-architecture installer at least as new is available. Sole installers, test profiles, source files, fixtures, unknown files, and personal configuration are retained. Nothing touched within the last hour is pruned. Artifacts referenced by a current-user process (including an AppImage) are retained. Cleanup skips deletion if process inspection is unavailable; automatic process checks currently support Linux. A missing Git checkout or failed source-file check also skips cleanup. Close test instances and stop builds before manual cleanup.
+
+Preview or apply the same rules from the repository root:
+
+```bash
+node scripts/prune-artifacts.cjs
+node scripts/prune-artifacts.cjs --apply
+```
+
+Cleanup is best-effort and never turns a successful test/build into a failure. Deleted runtimes are downloaded again if a later integration test requests them; desktop outputs can be rebuilt. No global cache or installed extension/application is removed.

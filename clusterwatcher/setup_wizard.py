@@ -63,6 +63,8 @@ def render_config(
             lines.append(f"port = {int(machine['port'])}")
         if machine.get("identity_file"):
             lines.append(f"identity_file = {_toml_string(str(machine['identity_file']))}")
+        if machine.get("password_keyring"):
+            lines.append(f"password_keyring = {_toml_string(str(machine['password_keyring']))}")
         if machine.get("interactive_auth"):
             lines.append("interactive_auth = true")
             if machine.get("credential_group"):

@@ -1627,3 +1627,14 @@ test('SSH Sessions popup title capitalizes Sessions', () => {
   const html = renderStatus({ clusters: [] });
   assert.match(html, /<h2 id="sessions-dialog-title">SSH Sessions<\/h2>/);
 });
+
+test('SSH error wording does not disable individual or group login', () => {
+  const sessions = { machines: ['raven', 'viper'].map((name) => ({
+    name, session_open: false, credential_group: 'mpcdf',
+    error: 'Server is in maintenance. Permission denied.',
+  })) };
+  const html = renderStatus({ clusters: [{ name: 'raven' }, { name: 'viper' }] }, {}, {}, { sessions });
+  assert.equal((html.match(/>Log in<\/button>/g) || []).length, 2);
+  assert.match(html, /Log into all machines/);
+  assert.doesNotMatch(html, /login-blocked/);
+});

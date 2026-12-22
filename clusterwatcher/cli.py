@@ -167,6 +167,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--path", action="store_true",
         help="print the absolute configuration path instead of opening an editor",
     )
+    keyring_parser = subparsers.add_parser(
+        "keyring", help="save or remove a cluster password in the Linux desktop keyring",
+        description="Use system libsecret directly. Store prompts privately and updates an existing entry; "
+                    "clear removes unlocked matches. Infer the username from a matching credential group "
+                    "or password_keyring in --config, or supply --username to work without a config file.",
+    )
+    keyring_parser.add_argument("operation", choices=("store", "clear"))
+    keyring_parser.add_argument("reference", metavar="ENTRY", help="password_keyring entry name")
+    keyring_parser.add_argument("--username", help="cluster SSH username (default: infer from configuration)")
     jobs_parser = subparsers.add_parser(
         "jobs",
         help="show your recent jobs in the terminal",
@@ -269,6 +278,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     maintenance = subparsers.add_parser("runtime-maintenance", help="clean up verified unused standalone runtimes")
     maintenance.add_argument("operation", choices=("prune", "unused"), nargs="?", default="prune")
     args = parser.parse_args(argv)
+    if args.command == "keyring":
+        from .keyring_password import infer_username, manage_password
+        username = args.username
+        if username is None:
+            try:
+                username = infer_username(args.reference, load_config(args.config))
+            except (OSError, ValueError) as exc:
+                parser.error(f"cannot infer keyring username: {exc}; use --username to set it explicitly")
+        return manage_password(args.operation, args.reference, username)
     if args.command == "runtime-maintenance":
         from .runtime_install import maintain_runtimes
         return maintain_runtimes(args.operation)

@@ -29,9 +29,13 @@ host = [
     "login2.cluster-b.example.org",
 ]
 username = "alice"
-# Prompts once for the shared password, then for each machine's single-use OTP.
+# Uses the same-named keyring entry if available; otherwise prompts once.
+# OTPs are still requested individually when SSH asks.
 interactive_auth = true
 credential_group = "site-b"
+# The group name is the default Linux keyring entry; no extra field is needed.
+# Save with: cluster-watcher keyring store site-b --username alice (system libsecret; no extra tools)
+# password_keyring = "different-entry" # Optional explicit override; inherited by group peers.
 # OpenSSH closes the background session after this period without activity.
 control_persist = "8h"
 default_partition_max_time_minutes = 1440

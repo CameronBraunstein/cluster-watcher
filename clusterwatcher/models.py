@@ -78,6 +78,7 @@ class Machine:
     scheduler: str = "auto"
     direct_hardware: tuple[DirectHostHardware, ...] = ()
     storage: tuple[StorageTarget, ...] = ()
+    password_keyring: str | None = None
 
     @property
     def candidate_hosts(self) -> tuple[str, ...]:

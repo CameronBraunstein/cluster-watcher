@@ -135,6 +135,7 @@ class HostKeyPromptTests(TimedTestCase):
                 patch("clusterwatcher.credentials.start_interactive_session", side_effect=authenticate), \
                 patch("clusterwatcher.credentials.getpass.getpass", side_effect=["secret", "123456"]), \
                 patch("builtins.input", return_value="yes"), redirect_stderr(StringIO()) as output:
+            broker_type.return_value.__enter__.return_value.error = None
             self.assertEqual(establish_interactive_sessions([GROUP_A], 5), [])
         self.assertIn(HOST_KEY_PROMPT, output.getvalue())
 
@@ -319,7 +320,8 @@ class ExplicitLoginTests(TimedTestCase):
 
     @patch("clusterwatcher.credentials.session_status", return_value={"session_open": False})
     @patch("clusterwatcher.credentials.verify_submission_host")
-    def test_grouped_mfa_retries_expired_otp_and_shares_only_password(self, _verify, _status):
+    @patch("clusterwatcher.credentials.lookup_login_password", return_value=None)
+    def test_grouped_mfa_retries_expired_otp_and_shares_only_password(self, _lookup, _verify, _status):
         requests = []
         attempts = []
 

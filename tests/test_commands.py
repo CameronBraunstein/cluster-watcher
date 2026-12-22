@@ -282,6 +282,22 @@ class RemoteCommandTests(TimedTestCase):
         self.assertEqual(payload["schema_version"], "1.0")
         self.assertEqual([item["name"] for item in payload["machines"]], ["open", "closed"])
 
+    @patch("subprocess.run")
+    @patch("clusterwatcher.commands.session_status")
+    def test_session_inventory_does_not_infer_maintenance(self, status, run):
+        """Return SSH errors unchanged without extra banner probes or blockers."""
+        status.return_value = {
+            "name": "alpha", "session_open": False,
+            "error": "Server is in maintenance. Permission denied.",
+        }
+        service = RemoteCommandService([
+            Machine("alpha", "login.example", "alice", interactive_auth=True),
+        ], ssh_timeout=5)
+        payload = service.sessions()
+        self.assertEqual(payload["machines"], [status.return_value])
+        self.assertNotIn("login_blocker", payload["machines"][0])
+        run.assert_not_called()
+
     @patch("clusterwatcher.commands.session_status")
     def test_session_inventory_checks_machines_concurrently(self, status):
         """One slow control-master check must not delay starting the next."""

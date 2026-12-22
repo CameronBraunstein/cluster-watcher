@@ -301,6 +301,7 @@ username = "alice"
 | `default_partition_max_time_minutes`, `[machine.partition_max_time_minutes]` | Cap wait-probe runtimes (see [Estimated queue waits](#estimated-queue-waits)). |
 | `job_log_roots` | Absolute remote directories that explicit log `path` requests must stay inside. |
 | `interactive_auth`, `credential_group`, `control_persist` | Password + OTP logins and session lifetime (below). |
+| `password_keyring` | Explicit Linux Secret Service entry override, inherited by credential-group peers. When omitted, try `credential_group` as the entry name and prompt normally if unavailable. See [keyring setup](README.md#save-a-cluster-password-in-your-desktop-keyring-linux). |
 | `[dashboard] wait_threshold_minutes` | Pending-job labels and launchability-strip color thresholds in the browser and VS Code (see [Estimated queue waits](#estimated-queue-waits)). |
 
 Wait probes use the smaller of their requested runtime and the partition
@@ -425,12 +426,31 @@ control_persist = "8h"
 credential_group = "site-b"
 ```
 
-Machines in the same `credential_group` share a password, so `serve` asks for
-it **once**, then asks for a fresh OTP for each machine right before opening
-its connection. Group members must use the same `username` and set
+Machines in the same `credential_group` share a password. When SSH asks for
+one, `serve` first tries the same-named keyring entry for the configured username;
+if unavailable, it prompts **once** for the group. OTPs are requested separately
+for each machine only when SSH asks. Group members must use the same `username` and set
 `interactive_auth = true`. A machine without `credential_group` keeps the
 normal OpenSSH terminal prompts when run from a terminal. VS Code uses its
 login dialogs for both grouped and ungrouped interactive machines.
+
+An explicit `password_keyring` overrides the group-name default (or enables
+a saved password for an ungrouped machine). Lookup is lazy: SSH keys and open
+sessions do not read the keyring, and OTPs remain interactive. The reference is shared by the credential group; group
+members cannot specify conflicting references. Each new login operation reads
+the current password so rotation does not require changing TOML. A missing or
+locked explicit entry fails with an actionable error, without a password-prompt
+fallback or trying the group name. The implicit group lookup is optional and
+falls back to manual entry when the keyring or saved password is unavailable.
+A retrieved password rejected by SSH does not trigger a manual fallback.
+The backend uses system libsecret directly, without secret-tool or Python GI bindings.
+Use `cluster-watcher keyring store ENTRY --username USER` to save/rotate and
+`cluster-watcher keyring clear ENTRY --username USER` to remove unlocked matching
+entries. Omit `--username` to infer it from matching `credential_group` or
+`password_keyring` entries in the selected config. Ambiguous or absent matches
+require an explicit username. With `--username`, no config file is needed.
+These commands never print a password.
+See the [README setup and rotation instructions](README.md#save-a-cluster-password-in-your-desktop-keyring-linux).
 
 Explicit `cluster-watcher login CLUSTER --only` and the VS Code **Log in** action
 also support password-only and key/agent clusters without `interactive_auth`.
@@ -467,7 +487,9 @@ first query.
 <details>
 <summary><b>How credentials are handled</b></summary>
 
-The password lives only in process memory while its group starts. Each OTP is
+Cluster Watcher's copy of the password lives only in process memory while its
+group starts. A saved entry (selected by `password_keyring` or the credential-group name) is stored
+separately by the user's Secret Service provider. Each OTP is
 held only while its machine authenticates and is cleared before the next one
 is requested. Neither is written to configuration, temporary files,
 command-line arguments, or environment variables. A small askpass helper

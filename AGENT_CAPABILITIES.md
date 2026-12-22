@@ -261,6 +261,16 @@ answer the question.
   particular job or that an estimated start time will hold.
 - It does not store passwords or OTPs, answer MFA prompts for an agent, or
   transfer an authenticated session between machines.
+  Login tries the `credential_group` name as the default keyring entry, falling
+  back to a password prompt if unavailable. An explicit `password_keyring`
+  overrides that default and must resolve successfully. Passwords are retrieved
+  only when SSH asks, directly through system libsecret from the user's Linux desktop
+  keyring; MFA remains interactive. A human can use `keyring store ENTRY
+  --username USER` for hidden-input setup/rotation; `keyring clear` removes
+  unlocked matching entries. The username can be omitted when matching
+  credential-group/keyring entries in the selected config identify one user.
+  No secret-tool is required.
+  Agents must not run a keyring lookup to print or inspect the secret.
 - It does not expose unbounded remote files. Logs are intentionally bounded and
   paged.
 - UI archive state is not a durable shared job database and has no scheduler
