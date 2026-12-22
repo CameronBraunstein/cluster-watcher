@@ -17,6 +17,7 @@ from clusterwatcher.compute import GPUProfile
 from clusterwatcher.direct import _INVENTORY_COMMAND, _parse_inventory, collect_status, submit_job
 from clusterwatcher.jobs import JobService
 from clusterwatcher.models import Machine
+from clusterwatcher.dashboard import StatusStore
 from clusterwatcher.snapshot import build_snapshot
 from clusterwatcher.terminal_status import render_status_board
 from helpers import TimedTestCase
@@ -42,6 +43,98 @@ class DirectTests(TimedTestCase):
             config.write_text(config.read_text(encoding="utf-8") + 'submission_host="submit"\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "cannot set submission_host"):
                 load_config(config)
+
+    def test_ignored_hosts_skip_collection_submission_and_hardware(self):
+        """An excluded member stays in TOML but is never a runtime destination."""
+        base = ('[[machine]]\nname="lab"\nhost=["gpu-a", "gpu-b"]\n'
+                'username="alice"\nscheduler="direct"\nignored_hosts=["gpu-a"]\n')
+        profiles = ('[[host_profile]]\ncluster="lab"\nhost="gpu-a"\ncpu_threads=16\n'
+                    '[[host_profile]]\ncluster="lab"\nhost="gpu-b"\ncpu_threads=32\n')
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "clusters.toml"
+            config.write_text(base + profiles)
+            machine = load_config(config)[0]
+            self.assertEqual(machine.host, "gpu-b")
+            self.assertEqual(machine.candidate_hosts, ("gpu-b",))
+            self.assertEqual([item.host for item in machine.direct_hardware], ["gpu-b"])
+            with patch("clusterwatcher.direct.run_remote", return_value="") as remote:
+                status = collect_status(machine, 3, True)
+                self.assertEqual(remote.call_count, 1)
+                self.assertEqual(remote.call_args.args[0].host, "gpu-b")
+                with self.assertRaisesRegex(ValueError, "not a direct SSH member"):
+                    submit_job(machine, "gpu-a", "/work", "train.sh", 3)
+                self.assertEqual(remote.call_count, 1)
+            self.assertEqual(status.hosts, ("gpu-b",))
+            for invalid in ['"gpu-a"', '["missing"]', '["gpu-a", "gpu-a"]',
+                            '["gpu-a", "gpu-b"]', '[1]', '[{}]']:
+                config.write_text(base.replace('["gpu-a"]', invalid) + profiles)
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "ignored_hosts"):
+                    load_config(config)
+            config.write_text(base.replace('scheduler="direct"', 'scheduler="slurm"'))
+            with self.assertRaisesRegex(ValueError, "requires scheduler=direct"):
+                load_config(config)
+
+    def test_partial_member_failure_preserves_jobs_and_recovers(self):
+        """One host going offline never removes another host's live jobs."""
+        submitted = datetime.now(timezone.utc).isoformat()
+        replies = {}
+        for number, host in enumerate(self.machine.candidate_hosts, 1):
+            record = {"job_id": str(number), "name": "training", "host": host,
+                      "workdir": "/work", "script": "/work/train.sh", "submit_at": submitted}
+            replies[host] = "CW\t" + json.dumps(record) + "\t" + submitted + "\t\t\t\t1\n"
+        failed = set()
+
+        def remote(endpoint, *_args, **_kwargs):
+            if endpoint.host in failed:
+                raise RuntimeError("Connection timed out")
+            return replies[endpoint.host]
+
+        store = StatusStore([self.machine], 3, True, 15)
+        with patch("clusterwatcher.direct.run_remote", side_effect=remote):
+            store.refresh()
+            for host in self.machine.candidate_hosts:
+                failed.clear()
+                failed.add(host)
+                store.refresh()
+                status = store.statuses()[0]
+                self.assertIsNone(status.error)
+                self.assertIn(host, status.resource_error)
+                self.assertEqual(len(status.user_jobs), 2)
+                snapshot = build_snapshot([status], submitted, 15)["clusters"][0]
+                self.assertTrue(snapshot["reachable"])
+                terminal = render_status_board({"clusters": [snapshot]})
+                self.assertIn(f"WARNING: {host}: Connection timed out", terminal)
+                self.assertIn("Direct SSH hosts:", terminal)
+                self.assertEqual([m["name"] for m in snapshot["direct_members"] if not m["reachable"]], [host])
+                jobs = JobService([self.machine], 3, 0, lambda: [status]).query()["jobs"]
+                self.assertEqual([j["partition"] for j in jobs if j.get("refresh_error")], [host])
+            failed.update(self.machine.candidate_hosts)
+            store.refresh()
+            status = store.statuses()[0]
+            self.assertIsNotNone(status.error)
+            self.assertEqual(len(status.user_jobs), 2)
+            self.assertEqual(len(status.direct_host_errors), 2)
+            failed.clear()
+            store.refresh()
+            status = store.statuses()[0]
+            self.assertIsNone(status.error)
+            self.assertIsNone(status.resource_error)
+            self.assertEqual(status.direct_host_errors, {})
+            self.assertFalse(any(job.get("refresh_error") for job in status.user_jobs))
+
+    def test_partial_failure_on_first_poll_keeps_healthy_member(self):
+        """A disconnected primary member does not require an older snapshot."""
+        def remote(endpoint, *_args, **_kwargs):
+            if endpoint.host == self.machine.host:
+                raise subprocess.TimeoutExpired("ssh", 3)
+            return ""
+        with patch("clusterwatcher.direct.run_remote", side_effect=remote):
+            status = collect_status(self.machine, 3, True)
+        self.assertIsNone(status.error)
+        self.assertIsNotNone(status.resource_error)
+        snapshot = build_snapshot([status], None, 15)["clusters"][0]
+        self.assertTrue(snapshot["reachable"])
+        self.assertFalse(snapshot["collecting"])
 
     def test_direct_host_hardware_is_validated_and_visible_in_status(self):
         """Declared CPU/GPU specs follow the exact direct host into all snapshots."""

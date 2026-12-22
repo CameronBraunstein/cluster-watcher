@@ -7,7 +7,7 @@ const { BackendManager } = require('./backend');
 const { BackendClient } = require('./client');
 const { LOG_TAIL_LINES, logDocumentContent, logRequestPath, prependLogPage, virtualLogPath } = require('./logs');
 const { jobTransitions, shouldNotify, statusSummary } = require('./events');
-const { JobNotificationQueue, showJobNotification } = require('./notifications');
+const { JobNotifications, showJobNotification } = require('./notifications');
 const { scriptRequestPath, scriptSourceMessage, virtualScriptPath } = require('./scripts');
 const { RefreshCoordinator, RefreshFeedback, refreshResultMessage } = require('./refresh');
 const { TunnelManager } = require('./tunnels');
@@ -466,8 +466,8 @@ class JobMonitor {
     /** Jobs from the latest payload, retained so a 304 check can update the hover timestamp. */
     this.jobs = [];
     this.viewState = 'initial';
-    this.notifications = new JobNotificationQueue(
-      (batch, isCurrent) => showJobNotification(vscode, batch, isCurrent), reportError,
+    this.notifications = new JobNotifications(
+      (transition, isCurrent, onCloseAll) => showJobNotification(vscode, transition, isCurrent, onCloseAll), reportError,
     );
   }
 

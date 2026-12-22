@@ -172,3 +172,5 @@ class ClusterStatus:
     scheduler: str = "slurm"
     condor_priority: list[dict[str, object]] | None = None
     direct_hardware: tuple[DirectHostHardware, ...] = ()
+    # Independent member failures; other direct hosts may still be reachable.
+    direct_host_errors: dict[str, str] = field(default_factory=dict)

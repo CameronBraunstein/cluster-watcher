@@ -2,140 +2,148 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { JobNotificationQueue, notificationSummary, showJobNotification } = require('../notifications');
+const { JobNotifications, showJobNotification } = require('../notifications');
 const { MessageDialog } = require('../message-dialog');
 
 const transition = (id, group = 'COMPLETED', cluster = 'inf') => ({
   job: { job_id: id, name: `job${id}`, cluster, state: group, submit_at: '2026-12-08T10:00:00Z' }, group,
 });
 
-/** Controllable timers avoid real delays and exercise refresh/notification races. */
-function queueHarness() {
-  const timers = new Map(), shown = [], errors = [];
-  let next = 0;
-  const queue = new JobNotificationQueue((batch, isCurrent) => new Promise((resolve, reject) => {
-    shown.push({ batch, isCurrent, resolve, reject });
-  }), (error) => errors.push(error), {
-    schedule: (callback) => { timers.set(++next, callback); return next; },
-    cancel: (id) => timers.delete(id),
-  });
-  const tick = () => {
-    for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
-  };
-  return { queue, shown, errors, timers, tick };
+/** Leave native alert promises unresolved to simulate the notification center. */
+function notificationHarness() {
+  const shown = [], errors = [];
+  const notifications = new JobNotifications((item, isCurrent, onCloseAll) => new Promise((resolve, reject) => {
+    shown.push({ item, isCurrent, onCloseAll, resolve, reject });
+  }), error => errors.push(error));
+  return { notifications, shown, errors };
 }
 
-test('nearby refreshes share one compact notification with warning counts', () => {
-  const { queue, shown, tick, timers } = queueHarness();
-  queue.add([transition('1'), transition('2', 'FAILED_EARLY')]);
-  queue.add([transition('3', 'CANCELLED'), transition('1'), transition('1', 'COMPLETED', 'viper')]);
-  assert.equal(timers.size, 1);
-  tick();
-  assert.equal(shown.length, 1);
-  assert.equal(shown[0].batch.length, 4);
-  assert.equal(notificationSummary(shown[0].batch), '4 jobs finished: 2 completed, 1 failed, 1 cancelled.');
-  queue.dispose();
-  shown[0].resolve();
+test('every job gets its own immediate notification, including multiple jobs in one refresh', () => {
+  const { notifications, shown } = notificationHarness();
+  notifications.add([transition('1'), transition('2', 'FAILED_EARLY'), transition('3', 'CANCELLED')]);
+  assert.deepEqual(shown.map(({ item }) => item.job.job_id), ['1', '2', '3']);
+  notifications.add([transition('4')]);
+  assert.equal(shown.length, 4, 'Unresolved old messages must not delay new completions');
+  notifications.dispose();
+  shown.forEach(item => item.resolve());
 });
 
-test('an active alert prevents overlap and its dismissal releases one queued batch', async () => {
-  const { queue, shown, tick, timers } = queueHarness();
-  queue.add([transition('1')]); tick();
-  queue.add([transition('1'), transition('2')]);
-  queue.add([transition('3')]); tick();
-  assert.equal(shown.length, 1);
-  assert.equal(timers.size, 0);
-  shown[0].resolve(); await Promise.resolve();
-  tick();
-  assert.deepEqual(shown[1].batch.map(({ job }) => job.job_id), ['2', '3']);
-  queue.dispose(); shown[1].resolve();
+test('duplicate active events are ignored without conflating clusters or submissions', () => {
+  const { notifications, shown } = notificationHarness();
+  notifications.add([transition('1'), transition('1')]);
+  notifications.add([transition('1'), transition('1', 'COMPLETED', 'viper')]);
+  const reused = transition('1');
+  reused.job.submit_at = '2026-12-09T10:00:00Z';
+  notifications.add([reused]);
+  assert.equal(shown.length, 3);
+  notifications.dispose(); shown.forEach(item => item.resolve());
 });
 
-test('endpoint switches discard pending events and invalidate old log actions without overlapping alerts', async () => {
-  const { queue, shown, tick } = queueHarness();
-  queue.add([transition('1')]); tick();
-  queue.add([transition('2')]);
-  queue.reset();
+test('service changes invalidate old actions without waiting for old notifications', async () => {
+  const { notifications, shown } = notificationHarness();
+  notifications.add([transition('1')]);
+  notifications.reset();
+  notifications.add([transition('1')]);
   assert.equal(shown[0].isCurrent(), false);
-  queue.add([transition('1')]); tick();
-  assert.equal(shown.length, 1);
-  shown[0].resolve(); await Promise.resolve(); tick();
-  assert.deepEqual(shown[1].batch.map(({ job }) => job.job_id), ['1']);
   assert.equal(shown[1].isCurrent(), true);
-  queue.dispose(); shown[1].resolve();
+  shown[0].resolve(); await Promise.resolve();
+  notifications.add([transition('1')]);
+  assert.equal(shown.length, 2, 'An old promise must not remove the newer identity');
+  notifications.dispose(); shown[1].resolve();
 });
 
-test('dispose cancels timers and no new alert appears after an outstanding dialog settles', async () => {
-  const { queue, shown, tick, timers } = queueHarness();
-  queue.add([transition('1')]); tick(); queue.add([transition('2')]);
-  queue.dispose(); shown[0].resolve(); await Promise.resolve(); tick();
-  queue.add([transition('3')]);
-  assert.equal(timers.size, 0);
-  assert.equal(shown.length, 1);
-  const pending = queueHarness();
-  pending.queue.add([transition('4')]); pending.queue.dispose(); pending.tick();
-  assert.equal(pending.shown.length, 0);
-});
-
-test('a failed notification reports its error and does not strand queued updates', async () => {
-  const { queue, shown, tick, errors } = queueHarness();
-  queue.add([transition('1')]); tick(); queue.add([transition('2')]);
+test('notification failures are isolated and do not interrupt other jobs', async () => {
+  const { notifications, shown, errors } = notificationHarness();
+  notifications.add([transition('1'), transition('2')]);
   const error = new Error('dialog failed');
-  shown[0].reject(error); await Promise.resolve(); tick();
+  shown[0].reject(error); await Promise.resolve();
+  notifications.add([transition('3')]);
   assert.deepEqual(errors, [error]);
-  assert.equal(shown.length, 2);
-  queue.dispose(); shown[1].resolve();
+  assert.equal(shown.length, 3);
+  notifications.dispose(); shown[1].resolve(); shown[2].resolve();
 });
 
-test('batch review uses warning severity for failures and opens the selected cluster/job log', async () => {
-  const batch = [transition('1'), transition('2', 'FAILED_TIMEOUT', 'viper')];
+test('synchronous presentation failures also allow the remaining jobs to notify', () => {
+  const errors = [], seen = [];
+  const notifications = new JobNotifications(item => {
+    seen.push(item.job.job_id);
+    if (item.job.job_id === '1') throw new Error('failed');
+  }, error => errors.push(error));
+  notifications.add([transition('1'), transition('2')]);
+  assert.deepEqual(seen, ['1', '2']);
+  assert.equal(errors.length, 1);
+  notifications.dispose();
+});
+
+test('dispose invalidates outstanding actions and ignores new events or late failures', async () => {
+  const { notifications, shown, errors } = notificationHarness();
+  notifications.add([transition('1')]);
+  notifications.dispose();
+  shown[0].reject(new Error('late error')); await Promise.resolve();
+  notifications.add([transition('2')]);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].isCurrent(), false);
+  assert.deepEqual(errors, []);
+});
+
+test('each alert names its job, uses its own severity, and offers direct logs plus close all', async () => {
   const calls = [];
-  let picker = 0;
   const vscode = { window: {
-    showWarningMessage: async (...args) => { calls.push(args); return 'Review Jobs'; },
-    showInformationMessage: () => assert.fail('failure batch must warn'),
-    showQuickPick: async (items) => {
-      if (picker++ === 0) {
-        assert.match(items[1].detail, /viper failed/);
-        return items[1];
-      }
-      return 'Open .err';
-    },
+    showInformationMessage: async (...args) => { calls.push(['info', ...args]); return 'Open .out'; },
+    showWarningMessage: async (...args) => { calls.push(['warning', ...args]); return 'Open .err'; },
   }, commands: { executeCommand: async (...args) => calls.push(args) } };
-  await showJobNotification(vscode, batch, () => true);
+  await showJobNotification(vscode, transition('1'), () => true);
+  await showJobNotification(vscode, transition('2', 'FAILED_TIMEOUT', 'viper'), () => true);
   assert.deepEqual(calls, [
-    ['2 jobs finished: 1 completed, 1 failed.', 'Review Jobs'],
+    ['info', 'Job "job1" (1) on inf completed.', 'Open .out', 'Open .err', 'Close all alerts'],
+    ['clusterWatcher.openLog', 'inf', '1', 'out'],
+    ['warning', 'Job "job2" (2) on viper failed (FAILED_TIMEOUT).', 'Open .out', 'Open .err', 'Close all alerts'],
     ['clusterWatcher.openLog', 'viper', '2', 'err'],
   ]);
 });
 
-test('single jobs retain direct log actions; stale or dismissed alerts do nothing', async () => {
-  const calls = [];
-  const vscode = { window: {
-    showInformationMessage: async (message, ...actions) => {
-      assert.match(message, /Job "job1" \(1\) on inf completed/);
-      assert.deepEqual(actions, ['Open .out', 'Open .err']);
-      return 'Open .out';
-    },
-  }, commands: { executeCommand: async (...args) => calls.push(args) } };
-  await showJobNotification(vscode, [transition('1')], () => false);
-  assert.equal(calls.length, 0);
-  await showJobNotification(vscode, [transition('1')], () => true);
-  assert.deepEqual(calls, [['clusterWatcher.openLog', 'inf', '1', 'out']]);
-  vscode.window.showInformationMessage = async () => undefined;
-  await showJobNotification(vscode, [transition('1')], () => true);
-  assert.equal(calls.length, 1);
+test('dismissed, stale, and unexpected notification actions never open a log', async () => {
+  for (const [choice, current] of [[undefined, true], ['Open .out', false], ['Close all alerts', false], ['unexpected', true]]) {
+    const vscode = { window: { showInformationMessage: async () => choice },
+      commands: { executeCommand: () => assert.fail('Unexpected command') } };
+    await showJobNotification(vscode, transition('1'), () => current, () => assert.fail('Unexpected reset'));
+  }
 });
 
-test('a service change while choosing a batch job prevents opening its logs', async () => {
-  let current = true;
-  const vscode = { window: {
-    showInformationMessage: async () => 'Review Jobs',
-    showQuickPick: async (items) => { current = false; return items[0]; },
-  }, commands: { executeCommand: () => assert.fail('stale log action') } };
-  await showJobNotification(vscode, [transition('1'), transition('2')], () => current);
+test('close all clears globally for both successful and failed jobs without a log picker', async () => {
+  for (const item of [transition('1'), transition('2', 'FAILED_EARLY')]) {
+    const calls = [];
+    const choose = async (_message, ...actions) => {
+      assert.deepEqual(actions, ['Open .out', 'Open .err', 'Close all alerts']);
+      return 'Close all alerts';
+    };
+    const vscode = { window: { showInformationMessage: choose, showWarningMessage: choose },
+      commands: { executeCommand: async (...args) => calls.push(args) } };
+    await showJobNotification(vscode, item, () => true, () => calls.push(['reset']));
+    assert.deepEqual(calls, [['notifications.clearAll'], ['reset']]);
+  }
 });
 
+test('failed global dismissal reports the failure without invalidating other alerts', async () => {
+  const vscode = { window: { showInformationMessage: async () => 'Close all alerts' },
+    commands: { executeCommand: async () => { throw new Error('Command unavailable'); } } };
+  await assert.rejects(showJobNotification(vscode, transition('1'), () => true,
+    () => assert.fail('Cannot reset when clear-all fails')), /Command unavailable/);
+});
+
+test('close all invalidates previous actions while future completions still notify', async () => {
+  const { notifications, shown } = notificationHarness();
+  notifications.add([transition('1'), transition('2')]);
+  shown[0].onCloseAll();
+  assert.equal(shown[0].isCurrent(), false);
+  assert.equal(shown[1].isCurrent(), false);
+  notifications.add([transition('3')]);
+  shown[0].onCloseAll();
+  assert.equal(shown[2].isCurrent(), true, 'An old callback must not reset newer alerts');
+  shown[0].resolve(); shown[1].resolve(); await Promise.resolve();
+  assert.equal(shown.length, 3);
+  notifications.dispose(); shown[2].resolve();
+});
 test('browser and desktop messages accumulate safely in one dialog without resetting scroll', () => {
   let close, opens = 0;
   const dialog = { open: false, addEventListener: (_event, callback) => { close = callback; },

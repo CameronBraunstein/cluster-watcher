@@ -180,13 +180,27 @@ The extension's SSH connection is noninteractive. Set up an SSH key, agent, or r
 
 ### Your jobs
 
-VS Code batches job-finished notifications arriving within half a second into one
-native alert, summarising how many completed, failed, or were cancelled. **Review
-Jobs** lists every affected job and lets you open its `.out` or `.err`; a single
-job keeps its direct log buttons. Only one job alert is shown at a time: later
-updates wait until you dismiss or act on it, then appear together. VS Code cannot
-edit an existing native alert in place. The `clusterWatcher.notifications`
-setting still supports `all`, `failures`, and `off`.
+VS Code creates a separate native notification for **each** job that completes,
+fails, or is cancelled, including when several finish in the same refresh.
+Each alert names the job and cluster and offers **Open .out** and **Open .err**.
+There are no combined completion counts, batching delays, or waits for earlier
+alerts to be dismissed. VS Code controls how many pop-ups are visible at once;
+additional notifications remain accessible in its notification center.
+
+Each job alert also offers **Close all alerts**. This explicitly runs
+VS Code's global **Notifications: Clear All Notifications** command: it closes
+dismissible notifications throughout the current window, including other
+extensions and entries in the notification center. Active progress notifications
+remain. Future job completions still notify normally. The standard × closes only its own
+notification.
+
+The `clusterWatcher.notifications` setting supports `all`, `failures`, and `off`.
+The first successful jobs refresh after starting/reloading the extension
+(including the Extension Development Host) or switching servers establishes a
+silent baseline: existing completed jobs are not replayed. Notifications need an
+observed running/pending-to-finished transition. If no pop-ups appear, check that
+the setting is `all` in that window, VS Code's Do Not Disturb mode is off, and
+Cluster Watcher notifications are not muted in the notification center.
 
 In the browser and desktop app, messages arriving while the information pop-up
 is open are combined in that same scrollable pop-up. Repeated identical messages
@@ -218,7 +232,7 @@ In the VS Code Cluster Status view, all job bars start after the widest cluster 
 
 - GPU or APU model, per-device VRAM, FP16/BF16 Tensor throughput, and total CPU threads.
 - Slurm **FairShare** for mapped account associations, or HTCondor **pool share** and effective user priority when the negotiator reports them.
-- **GPUs:** schedulable free devices out of the partition total, and **Nodes:** fully idle nodes out of the total.
+- GPU and node availability bars start at the card’s left content edge, followed by **X/Y GPUs free** and **X/Y nodes free**. GPU counts describe schedulable free devices; node counts describe fully idle nodes. Fair-share bars start at the same left edge, with **Fairshare** after the bar (or **Pool share** for HTCondor). The GPU and node count text uses the same muted color as Fairshare; bar colors are unchanged. The bars stretch with the card, and long labels wrap in narrow views.
 - Slurm wait estimates for one-hour jobs requesting 1, 2, 4, 8, 16, 32, or 64 GPUs, when the site permits a probe. The configured partition wall-time cap applies to development partitions. HTCondor shows **FREE** when one host advertises enough free GPUs, **BUSY** when that GPU count fits a host but none is currently free, and **MULTI** when no single host has enough GPUs. These are capacity observations, not start-time estimates; matchmaking, access rules, and other users still apply.
 
 GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
@@ -242,8 +256,11 @@ The browser now uses the same compact cluster groups and partition cards as the 
 
 Add one `[[storage]]` entry per remote path to `clusters.toml`. Each entry appears
 as a compact row beneath its cluster's job bar, including when that cluster
-is collapsed: a circular usage indicator followed by **scratch 147 TB**. The row starts at the same left edge as
-the job bars. It shows the configured name and total capacity, without decimals.
+is collapsed: a circular usage indicator followed by **scratch 59 TB left**. Storage names align with the cluster names; the circles are centered in the
+same left-hand column as the cluster dropdown triangles, whether expanded or collapsed. Wrapped text keeps that alignment, and unnamed storage aligns
+its capacity text in the same position. It shows only the configured name and available filesystem space, without decimals.
+The remaining amount uses `df`’s available bytes (excluding reserved space),
+not total capacity minus used space, and is not your remaining personal quota.
 If `name` is omitted, no name or path basename is displayed; only the capacity
 text accompanies the circle.
 The circle fills clockwise from twelve o’clock with relative occupancy; its
@@ -301,10 +318,8 @@ on Linux); GNU `timeout` also bounds the remote command when available.
 **Directory usage versus filesystem usage:** `df -h .` describes the entire
 filesystem containing the directory, including other users' files and filesystem
 overhead. It does not measure that directory. Automatic mode also runs
-`du -skx` for subdirectories, after resolving the configured path. When its byte count differs from
-the filesystem's used bytes, the text shows both readings, for example:
-**scratch 147 TB total · 145 TB filesystem used · 420 GB directory**.
-Equal readings are not duplicated; directory details remain in the tooltip.
+`du -skx` for subdirectories, after resolving the configured path. Directory and quota readings remain in the hover text; the visible row always
+shows only the filesystem space left, for example **scratch 59 TB left**.
 The circle always represents filesystem utilization. These are disk-space
 measurements, not RAM or a personal storage quota. `df -h` normally uses binary
 units, whereas this dashboard uses decimal units, so its numbers can differ too.
@@ -332,7 +347,7 @@ missing or the path cannot be checked, no scan starts and a warning explains why
 
 For a filesystem with working Linux user accounting, set `usage_source = "quota"`
 to replace recursive scans with the fast `quota -w -v -p -u <username>` query.
-This mode shows **user usage**, with soft/hard limits and scope in the tooltip.
+This mode adds **user usage**, soft/hard limits, and scope to the tooltip.
 It matches the quota record to the exact filesystem reported by `df` for the
 configured path. It counts that user's files **across the filesystem**, not just
 this directory, and never changes the circle's filesystem-wide meaning. Zero
@@ -471,6 +486,22 @@ aliases = ["rtx 4090", "rtx4090"]
 vram_gb = 24
 fp16_bf16_tensor_tflops = 165.2
 ```
+
+To temporarily exclude a workstation, add `ignored_hosts = ["gpu-b.example.org"]`
+inside its `[[machine]]` table. This optional setting is for direct clusters:
+ignored hosts are skipped for monitoring, SSH operations, and submission, and
+their hardware cards are hidden. Keep their `host` and `[[host_profile]]` entries
+so removing them from `ignored_hosts` enables them again. At least one host must
+remain enabled. Restart the service after changing configuration.
+
+If one workstation fails to respond, the other members still update and the
+cluster keeps its job bar with a yellow caution icon. The hover text identifies
+failed members. Previously collected jobs from those hosts remain visible with
+a refresh warning until reconnection; they are not counted as newly completed.
+Only a failure of every enabled member makes the cluster unavailable.
+Storage membership is independent: to show only home storage on WKS, include
+`"wks"` only in the home `[[storage]]` entry's `cluster` list; keep other spaces
+assigned to their own clusters (for example `cluster = "inf"`).
 
 An optional `[[host_profile]]` entry declares hardware for one host in a
 `scheduler = "direct"` cluster. Add another entry for each host you want to

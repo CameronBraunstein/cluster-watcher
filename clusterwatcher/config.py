@@ -274,6 +274,16 @@ def load_config(path: Path) -> list[Machine]:
             raise ValueError(f"host profiles for machine {name!r} require scheduler=direct")
         if any(host not in hosts for host in declared_hosts):
             raise ValueError(f"host profiles for machine {name!r} must name configured hosts")
+        ignored_hosts = raw.get("ignored_hosts", [])
+        if not isinstance(ignored_hosts, list) or any(
+            not isinstance(host, str) or host not in hosts for host in ignored_hosts
+        ) or len(set(ignored_hosts)) != len(ignored_hosts):
+            raise ValueError(f"machine {name!r} ignored_hosts must list unique configured hosts")
+        if "ignored_hosts" in raw and scheduler != "direct":
+            raise ValueError(f"machine {name!r} ignored_hosts requires scheduler=direct")
+        hosts = tuple(host for host in hosts if host not in ignored_hosts)
+        if not hosts:
+            raise ValueError(f"machine {name!r} ignored_hosts must leave at least one active host")
         direct_hardware = tuple(declared_hosts[host] for host in hosts if host in declared_hosts)
         control_persist = raw.get("control_persist", "8h")
         if not isinstance(control_persist, str) or not control_persist.strip():

@@ -223,16 +223,16 @@ test('status shows every partition detail compactly without a card disclosure', 
     clusters: [{ name: 'cluster_0', host: 'login-02.example', reachable: true, user_jobs: { running: 3, pending: 1 }, partitions: [partition] }],
   });
 
-  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:8ch">.*?<\/article>/s)[0];
+  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:14ch">.*?<\/article>/s)[0];
   assert.match(card, /<div class="card-summary-title partition-title"><span class="name">gpu-h100<\/span><span class="launchability"/);
   assert.match(card, /class="launch-block launch-wait-1"/);
   assert.match(card, /class="launch-block launch-blocked"[^>]*>×<\/span>/);
   assert.equal((card.match(/class="launch-shape"/g) || []).length, 7);
   assert.match(card, /<span class="gpu-model" data-fast-tooltip="NVIDIA H100 NVL" aria-label="NVIDIA H100 NVL">H100<\/span> · <span class="vram-spec" data-fast-tooltip="VRAM: 80 GB" aria-label="VRAM: 80 GB">80 GB<\/span> · 989 TFLOPS\/s · <span class="thread-spec" data-fast-tooltip="CPU threads: 128 threads" aria-label="CPU threads: 128 threads">128 threads<\/span>/);
-  assert.match(card, /<span class="partition-availability-label">GPUs:<\/span>/);
-  assert.match(card, /class="availability-count" aria-label="2 of 8 free"/);
-  assert.match(card, /<span class="partition-availability-label">Nodes:<\/span>/);
-  assert.match(card, /class="availability-count" aria-label="2 of 7 free"/);
+  assert.doesNotMatch(card, /partition-availability-label/);
+  assert.match(card, /class="availability-count" aria-label="2 out of 8 GPUs free"/);
+
+  assert.match(card, /class="availability-count" aria-label="2 out of 7 nodes free"/);
   assert.doesNotMatch(card, /<details|<summary|data-disclosure-key|wait-chart|wait-figure|<svg/);
   assert.match(html, /\.partition-specs\{[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(html, /\.partition-title\{[^}]*flex-wrap:wrap/);
@@ -240,14 +240,13 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /\.partition-title>\.launchability\{[^}]*flex:0 0 auto;margin-left:0/);
   assert.match(html, /\.availability-cell\{display:flex;align-items:center;gap:2px;white-space:nowrap\}/);
   assert.match(html, /\.partition-availability\{[^}]*gap:0/);
-  assert.match(html, /\.partition-availability-label\{[^}]*flex:0 0 36px;width:36px;padding-right:2px[^}]*text-align:left/);
-  assert.match(html, /\.partition-availability>\.availability-cell\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,max-content\);column-gap:2px;flex:1 1 auto;min-width:0\}/);
+  assert.match(html, /\.partition-availability>\.availability-cell\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,max-content\);column-gap:4px;flex:1 1 auto;min-width:0\}/);
   assert.match(html, /\.partition-availability \.availability-cell>\.availability\{width:100%;min-width:0\}/);
   assert.match(html, /\.partition-card\{padding:5px;container-type:inline-size\}/);
-  assert.match(html, /\.partition-availability \.availability-count\{width:max-content;min-width:min\(var\(--availability-count-width\),45cqw\);max-width:100%;overflow:hidden;text-overflow:ellipsis\}/);
+  assert.match(html, /\.partition-availability \.availability-count,\.fair-share-title\{[^}]*width:min\(var\(--availability-count-width,14ch\),60cqw\)[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(html, /\.availability-count\{font-variant-numeric:tabular-nums;white-space:nowrap\}/);
-  assert.match(card, /aria-label="2 of 8 free" title="2\/8 Free">2\/8 Free<\/span>/);
-  assert.match(card, /aria-label="2 of 7 free" title="2\/7 Free">2\/7 Free<\/span>/);
+  assert.match(card, /aria-label="2 out of 8 GPUs free" title="2\/8 GPUs free">2\/8 GPUs free<\/span>/);
+  assert.match(card, /aria-label="2 out of 7 nodes free" title="2\/7 nodes free">2\/7 nodes free<\/span>/);
   assert.ok(html.indexOf('class="unavailable"') < html.indexOf('class="available"'));
   assert.match(html, /data-availability="2 idle, 4 allocated, 1 reserved, 1 down"/);
   assert.match(html, /data-fast-tooltip="2 idle, 4 allocated, 1 reserved, 1 down"/);
@@ -258,7 +257,7 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /attributeFilter: \['title'\]/);
   assert.doesNotMatch(html, /0 mixed/);
   assert.doesNotMatch(html, /<table/);
-  assert.match(html, /<details class="cluster-group" data-disclosure-key="cluster:cluster_0" open><summary><span class="cluster-summary"><span class="cluster-summary-main cluster-summary-with-bar"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span><span class="cluster-job-track" role="group" aria-label="3 running, 1 pending, 0 depending, 0 failed dependency"/);
+  assert.match(html, /<details class="cluster-group" data-disclosure-key="cluster:cluster_0" open><summary><span class="cluster-disclosure" aria-hidden="true"><\/span><span class="cluster-summary"><span class="cluster-summary-main cluster-summary-with-bar"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span><span class="cluster-job-track" role="group" aria-label="3 running, 1 pending, 0 depending, 0 failed dependency"/);
   assert.match(html, /class="cluster-job-running" style="width:75%"/);
   assert.match(html, /class="cluster-job-pending" style="width:25%"/);
   assert.match(html, /class="cluster-job-running"[^>]*data-command="clusterWatcher\.showJobsGroup" data-args="\[&quot;RUNNING&quot;,&quot;cluster_0&quot;\]"/);
@@ -403,8 +402,8 @@ test('direct SSH hosts and jobs appear without scheduler capacity or cancellatio
   assert.match(status, /RTX 4090.*24 GB.*165\.2 TFLOPS\/s.*28 threads/);
   assert.match(status, /Direct SSH · fair share not applicable/);
   assert.match(status, /class="direct-unknown" style="width:100%"/);
-  assert.match(status, /\?\/1 Free/);
-  assert.doesNotMatch(status, /0\/1 Free/);
+  assert.match(status, /\?\/1 GPUs free/);
+  assert.doesNotMatch(status, /0\/1 GPUs free/);
   assert.equal((status.match(/class="card partition-card direct-member-card"/g) || []).length, 2);
 
   const jobs = renderJobs({ jobs: [{
@@ -621,15 +620,16 @@ test('matched fair-share factors have bars above GPU and node availability', () 
   const apuCard = cards.find((card) => card.includes('>apu</span>'));
   assert.match(gpuCard, /role="progressbar"[^>]*aria-valuenow="0\.725"/);
   assert.match(gpuCard, /class="fair-share-marker" style="left:72\.50%"/);
-  assert.match(gpuCard, /<span class="fair-share-title">FairShare:<\/span><div class="fair-share-bars"><div class="fair-share-row"><div class="fair-share-track"/);
+  assert.match(gpuCard, /<div class="fair-share-bars"><div class="fair-share-row"><div class="fair-share-track"/);
+  assert.ok(gpuCard.indexOf('class="fair-share-track"') < gpuCard.indexOf('>Fairshare</span>'));
   assert.doesNotMatch(gpuCard, /fair-share-label|0\.725000/);
   assert.match(gpuCard, /gpu_a100_bs_default: 1302\/4728/);
   assert.match(html, /\.fair-share-track\{[^}]*height:6px/);
-  assert.match(html, /\.partition-fair-share\{display:flex;align-items:flex-start/);
-  assert.match(html, /\.fair-share-bars\{[^}]*padding-top:3px/);
+  assert.match(html, /\.partition-fair-share\{display:grid;[^}]*align-items:center/);
+  assert.match(html, /\.fair-share-bars\{display:grid;min-width:0;gap:4px\}/);
   assert.match(html, /\.fair-share-track\{[^}]*linear-gradient\(90deg,var\(--vscode-editorError-foreground\),var\(--vscode-descriptionForeground\) 50%,var\(--cluster-watcher-green\)\)/);
-  assert.ok(gpuCard.indexOf('FairShare:') < gpuCard.indexOf('GPUs:'));
-  assert.ok(gpuCard.indexOf('GPUs:') < gpuCard.indexOf('Nodes:'));
+  assert.ok(gpuCard.indexOf('>Fairshare</span>') < gpuCard.indexOf('GPUs free'));
+  assert.ok(gpuCard.indexOf('GPUs free') < gpuCard.indexOf('nodes free'));
   assert.doesNotMatch(apuCard, /gpu_a100_bs_default|unscoped/);
   assert.match(apuCard, /class="fair-share-track unavailable"/);
   assert.match(apuCard, /No confirmed association match for this partition/);
@@ -672,16 +672,16 @@ test('unscoped accounts matched through access rules appear on the partition car
   assert.doesNotMatch(html, /Other fair-share associations|No partition specified/);
 });
 
-test('long availability fractions keep their complete value available on hover', () => {
+test('large capacity counts retain descriptive labels and full values', () => {
   const partition = {
     name: 'large', gpus: { total: 12345, schedulable_idle: 1234 },
     node_states: { IDLE: 2, ALLOCATED: 5 },
   };
   const html = renderStatus({ clusters: [{ name: 'large-cluster', reachable: true, partitions: [partition] }] });
 
-  assert.match(html, /<article class="card partition-card" data-partition="large"[^>]* style="--availability-count-width:15ch">/);
-  assert.match(html, /aria-label="1234 of 12345 free" title="1234\/12345 Free">1234\/12345 Free<\/span>/);
-  assert.match(html, /aria-label="2 of 7 free" title="2\/7 Free">2\/7 Free<\/span>/);
+  assert.match(html, /<article class="card partition-card" data-partition="large"[^>]* style="--availability-count-width:20ch">/);
+  assert.match(html, /aria-label="1234 out of 12345 GPUs free" title="1234\/12345 GPUs free">1234\/12345 GPUs free<\/span>/);
+  assert.match(html, /aria-label="2 out of 7 nodes free" title="2\/7 nodes free">2\/7 nodes free<\/span>/);
 });
 
 test('Cluster Status shows only the toggle and URL for a running local service', () => {
@@ -899,7 +899,7 @@ test('remembered disclosure choices override default open/closed state', () => {
   assert.match(html, /<details class="card" data-disclosure-key="[^"]+" data-job-ref="cluster_0\/7" open>/);
 
   const status = renderStatus({ clusters: [{ name: 'cluster_0', host: 'login.example', reachable: false }] }, { 'cluster:cluster_0': false });
-  assert.match(status, /data-disclosure-key="cluster:cluster_0"><summary><span class="cluster-summary"><span class="cluster-summary-main"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span>/);
+  assert.match(status, /data-disclosure-key="cluster:cluster_0"><summary><span class="cluster-disclosure" aria-hidden="true"><\/span><span class="cluster-summary"><span class="cluster-summary-main"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span>/);
   assert.doesNotMatch(status, /class="cluster-login-host"|login\.example/);
 });
 
@@ -1426,6 +1426,27 @@ test('a closed SSH session offers its login button in the cluster summary', () =
   assert.doesNotMatch(html, /Log in again|The SSH session has closed/);
 });
 
+test('a partially reachable direct cluster keeps its job bar and a yellow warning', () => {
+  const cluster = {
+    name: 'wks', scheduler: 'direct', reachable: true, collecting: false,
+    resource_error: 'gpu-a: Connection timed out',
+    error_since: '2026-01-01T00:00:00Z', user_jobs: { running: 2 }, partitions: [],
+    direct_members: [{ name: 'gpu-a', reachable: false }, { name: 'gpu-b', reachable: true }],
+  };
+  const html = renderStatus({ clusters: [cluster] }, {}, {}, {
+    sessions: { machines: [{ name: 'wks', session_open: false }] },
+  });
+  assert.match(html, /class="cluster-job-running"/);
+  assert.match(html, /cluster-summary-with-warning/);
+  assert.match(html, /class="cluster-warning cluster-warning-recent fast-hover"[^>]*>⚠<\/span>/);
+  assert.match(html, /Some workstations could not be refreshed/);
+  assert.match(html, /gpu-a: Connection timed out/);
+  assert.doesNotMatch(html, />Unavailable<|>Log in<|data-warning-since="/);
+  assert.equal(clusterWarningSeverity(cluster), 'recent');
+  const offline = renderStatus({ clusters: [{ ...cluster, reachable: false, error: 'All hosts offline' }] });
+  assert.match(offline, />Unavailable</);
+});
+
 test('a timed-out cluster keeps its job bar and partition cards with a warning hover', () => {
   const updated = new Date(2026, 9, 8, 14, 5, 23).toISOString();
   const html = renderStatus({ clusters: [{
@@ -1637,4 +1658,20 @@ test('SSH error wording does not disable individual or group login', () => {
   assert.equal((html.match(/>Log in<\/button>/g) || []).length, 2);
   assert.match(html, /Log into all machines/);
   assert.doesNotMatch(html, /login-blocked/);
+});
+
+test('cluster disclosure triangles share the storage icon column and keep native details semantics', () => {
+  const html = renderStatus({ clusters: [{ name: 'inf', reachable: true, partitions: [] }] });
+  assert.match(html, /<details class="cluster-group"[^>]*><summary><span class="cluster-disclosure" aria-hidden="true"><\/span><span class="cluster-summary">/);
+  assert.match(html, /\.cluster-group>summary\{[^}]*position:relative;padding-left:18px;list-style:none/);
+  assert.match(html, /\.cluster-disclosure\{position:absolute;left:0;top:0;[^}]*width:14px;height:14px/);
+  assert.match(html, /\.cluster-group\[open\]>summary>\.cluster-disclosure::before\{transform:rotate\(90deg\)\}/);
+});
+
+test('Fairshare is compact and only capacity count text shares its muted color', () => {
+  const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu', gpus: { total: 4, schedulable_idle: 2 } }] }] });
+  assert.match(html, /class="fair-share-title">Fairshare<\/span>/);
+  assert.doesNotMatch(html, /class="fair-share-title">Fair share/);
+  assert.match(html, /\.fair-share-title,\.partition-availability \.availability-count\{color:var\(--vscode-descriptionForeground\)\}/);
+  assert.match(html, /\.available\{background:var\(--cluster-watcher-green\)\}/);
 });

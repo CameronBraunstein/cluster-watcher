@@ -56,6 +56,14 @@ class SharedStorageTests(TimedTestCase):
         self.assertEqual(rows['inf'][0]['directory']['used_bytes'], 123)
         self.assertEqual(monitor.snapshot()['wks'][0]['directory']['used_bytes'], 123)
 
+    def test_workstations_can_share_home_without_other_inf_storage(self):
+        """Storage lists select each visible cluster independently of membership."""
+        loaded = self.config(MACHINES + ENTRY.replace('/shared/data', '/home/alice')
+                             + ENTRY.replace('["wks", "inf"]', '"inf"'))
+        self.assertEqual([s.path for s in loaded[0].storage], ['/home/alice'])
+        self.assertEqual([s.path for s in loaded[1].storage], ['/home/alice', '/shared/data'])
+        self.assertEqual(loaded[0].storage[0].collector, 'inf')
+
     def test_same_scheduler_category_uses_array_order_not_machine_order(self):
         for scheduler_a, scheduler_b in [('slurm', 'condor'), ('direct', 'direct'), ('auto', 'slurm')]:
             with self.subTest(schedulers=(scheduler_a, scheduler_b)):

@@ -380,6 +380,8 @@ def _direct_members(status: ClusterStatus) -> list[dict[str, object]]:
     return [
         {
             "name": host,
+            "reachable": host not in status.direct_host_errors,
+            "error": status.direct_host_errors.get(host),
             "running": sum(job.get("state") == "RUNNING" and job.get("partition") == host
                            for job in status.user_jobs or []),
             "completed": sum(job.get("state") == "COMPLETED" and job.get("partition") == host

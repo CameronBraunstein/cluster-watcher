@@ -11,7 +11,7 @@ function capacityUnit(total) {
   return index;
 }
 
-/** Format decimal capacity units consistently with the compact used/total label. */
+/** Format decimal disk-space units as whole numbers for labels and tooltips. */
 function formatBytes(value) {
   if (!Number.isFinite(value) || value < 0) return 'Unavailable';
   const index = capacityUnit(value);
@@ -36,7 +36,7 @@ function storageRows(rows = []) {
       && [row.used_bytes, row.available_bytes, row.total_bytes].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0)
       && row.total_bytes > 0 && row.used_bytes <= row.total_bytes;
     const name = typeof row.name === 'string' ? row.name.trim() : '';
-    let value = known ? formatBytes(row.total_bytes)
+    const value = known ? `${formatBytes(row.available_bytes)} left`
       : row.status === 'loading' ? 'Loading…' : 'Unavailable';
     const lines = [name, 'Filesystem usage', String(row.path || ''),
       'Shared filesystem capacity; not a project quota or directory size.'];
@@ -51,20 +51,14 @@ function storageRows(rows = []) {
     else if (row.stale) lines.push('Last known reading; the latest check failed.');
     if (row.error) lines.push(String(row.error));
     const directory = row.directory;
-    let directoryLabel = '';
     if (directory) {
       const directoryKnown = Number.isFinite(directory.used_bytes) && directory.used_bytes >= 0;
       if (directory.status === 'skipped') {
         lines.push('Directory scan skipped: this path is a mount root.');
       } else if (directoryKnown) {
         lines.push(`Directory disk usage: ${formatBytes(directory.used_bytes)} (allocated blocks, same filesystem only).`);
-        if (!known || directory.used_bytes !== row.used_bytes || directory.stale || row.stale) {
-          if (known) value = `${formatBytes(row.total_bytes)} total · ${formatBytes(row.used_bytes)} filesystem used`;
-          directoryLabel = `${formatBytes(directory.used_bytes)} directory`;
-        }
       } else {
-        directoryLabel = directory.status === 'loading' ? 'Directory loading…' : 'Directory unavailable';
-        lines.push(directoryLabel);
+        lines.push(directory.status === 'loading' ? 'Directory loading…' : 'Directory unavailable');
       }
       if (directory.updated_at && Number.isFinite(Date.parse(directory.updated_at))) {
         lines.push(`Directory latest update: ${new Date(directory.updated_at).toLocaleString()}`);
@@ -74,16 +68,13 @@ function storageRows(rows = []) {
       if (directory.error) lines.push(`Directory: ${String(directory.error)}`);
     }
     const quota = row.quota;
-    let quotaLabel = '';
     if (quota) {
       if (Number.isFinite(quota.used_bytes) && quota.used_bytes >= 0) {
-        quotaLabel = `${formatBytes(quota.used_bytes)} user usage`;
         lines.push(`User quota accounting: ${String(quota.username || '')} on ${String(quota.filesystem || '')}.`,
           'Includes this user’s files across the filesystem, not just this directory.',
           `${formatBytes(quota.used_bytes)} used; soft limit: ${quota.soft_limit_bytes ? formatBytes(quota.soft_limit_bytes) : 'none'}; hard limit: ${quota.hard_limit_bytes ? formatBytes(quota.hard_limit_bytes) : 'none'}.`);
       } else {
-        quotaLabel = quota.status === 'loading' ? 'User usage loading…' : 'User usage unavailable';
-        lines.push(quotaLabel);
+        lines.push(quota.status === 'loading' ? 'User usage loading…' : 'User usage unavailable');
       }
       if (quota.updated_at && Number.isFinite(Date.parse(quota.updated_at))) {
         lines.push(`Quota latest update: ${new Date(quota.updated_at).toLocaleString()}`);
@@ -103,20 +94,18 @@ function storageRows(rows = []) {
       : 'role="group"';
     const warning = row.error || directory?.error || quota?.error ? '<span class="storage-warning" aria-hidden="true">⚠</span>' : '';
     const nameLabel = name ? `<span class="storage-name">${escapeHtml(name)}</span>` : '';
-    const directoryText = directoryLabel ? `<span class="storage-directory${directory.stale ? ' storage-directory-stale' : ''}">· ${escapeHtml(directoryLabel)}</span>` : '';
-    const quotaText = quotaLabel ? `<span class="storage-quota${quota.stale ? ' storage-directory-stale' : ''}">· ${escapeHtml(quotaLabel)}</span>` : '';
-    return `<span class="storage-row${row.stale ? ' storage-stale' : ''}" data-storage="${escapeHtml(row.path)}" tabindex="0" ${semantics} aria-label="${title}" data-fast-tooltip="${title}">${indicator}${nameLabel}<span class="storage-value">${value}</span>${directoryText}${quotaText}${warning}</span>`;
+    return `<span class="storage-row${row.stale ? ' storage-stale' : ''}" data-storage="${escapeHtml(row.path)}" tabindex="0" ${semantics} aria-label="${title}" data-fast-tooltip="${title}">${indicator}${nameLabel}<span class="storage-value">${value}</span>${warning}</span>`;
   }).join('');
 }
 
 const STORAGE_CSS = `
-.cluster-storage{display:grid;gap:4px;margin:3px 0 0 calc(var(--cluster-label-column,46px) + 7px);min-width:0}
-.storage-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:10px;font-weight:400;min-width:0;cursor:help}
-.storage-value,.storage-directory,.storage-quota{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.cluster-storage{display:grid;gap:4px;margin:3px 0 0 -18px;min-width:0}
+.storage-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-left:18px;min-height:14px;font-size:10px;font-weight:400;min-width:0;cursor:help}
+.storage-value{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .storage-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
-.storage-circle{display:block;flex:0 0 14px;width:14px;height:14px;border-radius:50%;background:conic-gradient(from 0deg,var(--storage-color) 0% var(--storage-fill),color-mix(in srgb,var(--vscode-foreground) 18%,transparent) var(--storage-fill) 100%)}
+.storage-circle{position:absolute;left:0;top:0;display:block;width:14px;height:14px;border-radius:50%;background:conic-gradient(from 0deg,var(--storage-color) 0% var(--storage-fill),color-mix(in srgb,var(--vscode-foreground) 18%,transparent) var(--storage-fill) 100%)}
 .storage-unknown{background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--vscode-foreground) 30%,transparent) 3px 5px)}
-.storage-stale .storage-value,.storage-stale .storage-circle,.storage-directory-stale{opacity:.65}
+.storage-stale .storage-value,.storage-stale .storage-circle{opacity:.65}
 .storage-warning{color:var(--vscode-editorWarning-foreground,#d9a400);margin-left:3px}.storage-row:focus-visible{outline:2px solid var(--vscode-focusBorder,#007fd4);outline-offset:1px}
 `;
 

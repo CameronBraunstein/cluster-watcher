@@ -116,6 +116,7 @@ class StatusStore:
                     retained = deepcopy(old)
                     retained.host = status.host
                     retained.error = status.error
+                    retained.direct_host_errors = status.direct_host_errors
                     retained.login_required = status.login_required
                     status = retained
                 if status.error or status.resource_error:
@@ -155,7 +156,7 @@ class StatusStore:
         fields = (
             "name", "host", "hosts", "partitions", "nodes", "partition_compute",
             "scheduling", "fair_share", "fair_share_updated_at", "condor_priority", "scheduler",
-            "resource_error", "error", "error_since", "login_required",
+            "resource_error", "error", "error_since", "login_required", "direct_host_errors",
         )
         return any(
             any(getattr(before, field) != getattr(after, field) for field in fields)

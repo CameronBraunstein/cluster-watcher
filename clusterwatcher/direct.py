@@ -280,30 +280,55 @@ def collect_status(
     machine: Machine, timeout: int, include_jobs: bool, *args: object,
     **kwargs: object,
 ) -> ClusterStatus:
-    """Collect every direct member concurrently, retaining persistent jobs."""
+    """Collect members independently, retaining stale jobs only on failed hosts.
+
+    A partial failure leaves the cluster usable. Previously observed jobs on
+    failed members carry a refresh warning until that member responds again.
+    """
+    previous = kwargs.get("previous")
     del args, kwargs
     status = ClusterStatus(machine.name, machine.host, machine.username,
                            hosts=machine.candidate_hosts, scheduler="direct",
                            direct_hardware=machine.direct_hardware)
 
-    def inspect(host: str) -> list[dict[str, object]]:
-        endpoint = _member(machine, host)
-        output = run_remote(endpoint, timeout, f"sh -c {shlex.quote(_INVENTORY_COMMAND)}", failover=False)
-        return _parse_inventory(output, host)
+    def inspect(host: str) -> tuple[list[dict[str, object]], str | None]:
+        """Keep SSH and malformed-inventory failures local to one member."""
+        try:
+            endpoint = _member(machine, host)
+            output = run_remote(endpoint, timeout, f"sh -c {shlex.quote(_INVENTORY_COMMAND)}", failover=False)
+            return _parse_inventory(output, host), None
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+            return [], str(exc)
 
-    try:
-        with ThreadPoolExecutor(max_workers=min(8, len(machine.candidate_hosts))) as pool:
-            results = list(pool.map(inspect, machine.candidate_hosts))
-        status.user_jobs = [job for result in results for job in result]
-        status.partitions = []
-        status.nodes = []
-        status.capacity_updated_at = datetime.now(timezone.utc).isoformat()
-        status.scheduling = {"scheduler": "direct", "note": "Jobs run immediately in tmux; resources are not reserved or scheduled."}
-        if include_jobs:
-            status.jobs = dict(Counter(str(job["state"]) for job in status.user_jobs))
-    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
-        status.error = str(exc)
-        status.user_jobs = []
+    with ThreadPoolExecutor(max_workers=min(8, len(machine.candidate_hosts))) as pool:
+        results = list(pool.map(inspect, machine.candidate_hosts))
+    status.user_jobs = []
+    collected_at = datetime.now(timezone.utc).isoformat()
+    for host, (jobs, error) in zip(machine.candidate_hosts, results):
+        if error is not None:
+            status.direct_host_errors[host] = error
+            jobs = [
+                {**job, "refresh_error": error,
+                 "last_success_at": job.get("last_success_at") or previous.last_success_at}
+                for job in (previous.user_jobs or [])
+                if job.get("partition") == host
+            ] if isinstance(previous, ClusterStatus) else []
+        else:
+            jobs = [{**job, "last_success_at": collected_at} for job in jobs]
+        status.user_jobs.extend(jobs)
+    if status.direct_host_errors:
+        message = "; ".join(f"{host}: {error}" for host, error in status.direct_host_errors.items())
+        if len(status.direct_host_errors) == len(machine.candidate_hosts):
+            status.error = message
+        else:
+            status.resource_error = message
+    status.partitions = []
+    status.nodes = []
+    if status.error is None:
+        status.capacity_updated_at = collected_at
+    status.scheduling = {"scheduler": "direct", "note": "Jobs run immediately in tmux; resources are not reserved or scheduled."}
+    if include_jobs:
+        status.jobs = dict(Counter(str(job["state"]) for job in status.user_jobs))
     return status
 
 

@@ -15,6 +15,7 @@ const { assertDashboardLayout } = require('./layout.cjs');
 const { assertDashboardTooltips } = require('./tooltips.cjs');
 const { assertClusterKeyboardNavigation } = require('./accessibility.cjs');
 const { assertStorageLayout } = require('./storage.cjs');
+const { assertCapacityLayout } = require('./capacity-layout.cjs');
 registerScheme();
 app.setName('Cluster Watcher');
 app.setDesktopName('org.clusterwatcher.Desktop.desktop');
@@ -85,6 +86,8 @@ void (async () => {
     console.log('Cluster Status keyboard navigation passed.');
     await assertStorageLayout(desktop.window.webContents);
     console.log('Storage layout passed.');
+    await assertCapacityLayout(desktop.window.webContents);
+    console.log('Capacity layout passed.');
     await assertDashboardLayout(desktop.window.webContents);
     await assertDashboardTooltips(desktop.window.webContents);
     const messages = await desktop.window.webContents.executeJavaScript(`(() => {

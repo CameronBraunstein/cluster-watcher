@@ -297,6 +297,8 @@ def render_status_board(
             lines.append(f"ERROR: {cluster.get('error') or 'cluster is unreachable'}")
             continue
         lines.append(_job_summary(cluster, use_color))
+        if cluster.get("resource_error"):
+            lines.append(f"WARNING: {cluster['resource_error']}")
         if cluster.get("scheduler") == "direct":
             members = cluster.get("direct_members") or []
             lines.append("Direct SSH hosts: " + ", ".join(
@@ -320,8 +322,6 @@ def render_status_board(
                     lines.append(f"  {item['name']}: " + " · ".join(specs) + " (declared hardware)")
             lines.append("Capacity unmanaged; jobs run immediately in tmux. GPU availability and waits are unknown.")
             continue
-        if cluster.get("resource_error"):
-            lines.append(f"WARNING: {cluster['resource_error']}")
         partitions = [item for item in cluster.get("partitions", []) if isinstance(item, dict)]
         if not partitions:
             lines.append("No pool slots returned by HTCondor." if cluster.get("scheduler") == "condor" else "No partitions returned by Slurm.")
