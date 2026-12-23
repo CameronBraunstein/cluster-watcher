@@ -23,12 +23,10 @@ jobs:
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           missing=()
           [[ -n "$AZURE_CLIENT_ID" ]] || missing+=(AZURE_CLIENT_ID)
           [[ -n "$AZURE_TENANT_ID" ]] || missing+=(AZURE_TENANT_ID)
-          [[ -n "$AZURE_SUBSCRIPTION_ID" ]] || missing+=(AZURE_SUBSCRIPTION_ID)
           if (( ${#missing[@]} )); then
             echo "::error::Add these secrets to the protected release environment: ${missing[*]}"
             exit 1
@@ -38,7 +36,8 @@ jobs:
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          # Marketplace publishing needs a tenant identity, not Azure resource access.
+          allow-no-subscriptions: true
       - name: Report the Marketplace publisher member ID
         shell: bash
         run: |

@@ -1881,12 +1881,12 @@ GitHub Release, takes the `vsix` built earlier in that run, and gives that
 exact file to `vsce` (`--skip-duplicate` makes reruns safe). One-time setup of
 the passwordless Microsoft Entra identity:
 
-1. Create a user-assigned managed identity in Azure, grant it the Reader role,
-   and record its client ID, tenant ID, and subscription ID.
+1. Create a user-assigned managed identity in Azure and record its client ID
+   and tenant ID. Publishing itself does not require subscription Reader access.
 2. Add a federated credential for this repository, scoped to the protected
    `release` environment, using the Azure portal's GitHub Actions scenario
    (issuer, subject, and `api://AzureADTokenExchange` audience).
-3. Add `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as
+3. Add `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as
    `release` environment secrets. Protect the environment with required
    reviewers; if deployment refs are restricted, allow `master` for the setup
    workflow and version tags for releases.
@@ -1896,7 +1896,10 @@ the passwordless Microsoft Entra identity:
    [Marketplace management page](https://marketplace.visualstudio.com/manage/publishers/).
 
 GitHub OIDC then issues a short-lived token per run, so no Marketplace PAT is
-stored. The emergency local `npm run publish` runs
+stored. Both workflows use Azure Login with `allow-no-subscriptions: true` and
+no subscription selection: Marketplace access is granted by publisher membership,
+not an Azure subscription role. An existing `AZURE_SUBSCRIPTION_ID` secret is
+unused and can be removed. The emergency local `npm run publish` runs
 `scripts/check-publish.js`, which refuses stale, missing, or incomplete
 release metadata. See the
 [VS Code publishing guide](https://code.visualstudio.com/api/working-with-extensions/publishing-extension)

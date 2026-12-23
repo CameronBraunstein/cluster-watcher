@@ -61,7 +61,28 @@ test('Marketplace identity can be verified before publishing a release', async (
   assert.match(workflow, /id-token: write/);
   assert.match(workflow, /uses: azure\/login@v3/);
   assert.match(workflow, /app\.vssps\.visualstudio\.com\/_apis\/profile\/profiles\/me/);
-  for (const name of ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID']) {
+  for (const name of ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID']) {
     assert.match(workflow, new RegExp(`secrets\\.${name}`));
+  }
+});
+
+
+test('Marketplace preflight accepts tenant credentials without a subscription', async () => {
+  const { spawnSync } = require('node:child_process');
+  for (const name of ['release.yml', 'marketplace-identity.yml']) {
+    const workflow = await fs.readFile(path.join(__dirname, '..', '..', '.github', 'workflows', name), 'utf8');
+    const check = workflow.match(/- name: Check (?:Marketplace )?identity configuration\n([\s\S]*?)(?=      - name:)/)?.[1];
+    assert.ok(check, name);
+    const script = check.split('run: |\n')[1];
+    const env = { PATH: process.env.PATH, AZURE_CLIENT_ID: 'test-client', AZURE_TENANT_ID: 'test-tenant' };
+    const valid = spawnSync('bash', ['-e', '-c', script], { env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(valid.status, 0, valid.stderr);
+    const invalid = spawnSync('bash', ['-e', '-c', script], {
+      env: { PATH: process.env.PATH, AZURE_CLIENT_ID: 'test-client' }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stdout, /AZURE_TENANT_ID/);
+    assert.match(workflow, /allow-no-subscriptions: true/);
+    assert.doesNotMatch(workflow, /subscription-id:|AZURE_SUBSCRIPTION_ID/);
   }
 });

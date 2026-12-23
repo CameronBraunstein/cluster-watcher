@@ -689,6 +689,10 @@ python3 -m unittest discover -s tests -q
 cd vscode && npm test
 ```
 
+Marketplace release jobs use GitHub OIDC with tenant-level Azure sign-in; they
+require `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and publisher membership, but no
+subscription access or `AZURE_SUBSCRIPTION_ID`. See the [publishing reference](REFERENCE.md#package-and-publish-the-extension).
+
 Tests use simulated clusters and do not need your private config or active SSH sessions. For the VS Code integration suite, run `npm run test:integration` from `vscode/` (headless Linux needs `xvfb-run -a`). The repository's [reference](REFERENCE.md#development) covers the module layout, source extension launch, packaging, and release workflow.
 
 Sidebar styling updates require the updated extension and a reload of the Extension Development Host (or the installed extension window); reinstalling the backend alone does not update the VS Code sidebar. The browser serves its UI from the backend, so a standalone browser deployment needs an updated backend and a server restart.

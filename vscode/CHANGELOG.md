@@ -4,6 +4,15 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+## 0.2.8 - 2026-12-23
+
+- Publish to the VS Code Marketplace using tenant-level OIDC login without
+  requiring Azure subscription access. Apply the same authentication mode to
+  the publisher-identity setup workflow.
+- Include all storage, quota, keyring, capacity-display, accessibility, and
+  standalone-runtime improvements from 0.2.7, whose GitHub assets were published
+  but whose Marketplace publication was blocked by the subscription check.
+
 ## 0.2.7 - 2026-12-23
 
 - Package native release archives in the runner temporary directory so Linux
