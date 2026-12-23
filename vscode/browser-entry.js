@@ -392,7 +392,7 @@ async function startBrowser() {
       }
       persistArchive();
       renderJobsView();
-    } else if (name === 'clusterWatcher.showJobsGroup') jump('jobs', { type: 'jumpGroup', group: first, cluster: second });
+    } else if (name === 'clusterWatcher.showJobsGroup') jump('jobs', { type: 'jumpGroup', group: first, cluster: second, partition: third });
     else if (name === 'clusterWatcher.showPartition') jump('status', { type: 'jumpPartition', cluster: first, partition: second });
     else if (name === 'clusterWatcher.showCluster') jump('status', { type: 'jumpPartition', cluster: first, partition: '' });
     else if (name === 'clusterWatcher.refresh') { void refreshJobs(); void refreshStatus(); void refreshService(); }
@@ -447,7 +447,7 @@ async function startBrowser() {
       void command(message.command, Array.isArray(message.args) ? message.args : [])
         .catch((error) => showMessage('Cluster Watcher', error.message));
     } else if (message?.type === 'missingJob') showMessage('Job unavailable', `Job ${message.ref} is not in My Jobs.`);
-    else if (message?.type === 'missingGroup') showMessage('Jobs unavailable', `No visible ${message.group} jobs are on ${message.cluster}.`);
+    else if (message?.type === 'missingGroup') showMessage('Jobs unavailable', `No visible ${message.group} jobs are on ${message.cluster}${message.partition ? '/' + message.partition : ''}.`);
     else if (message?.type === 'missingPartition') showMessage('Partition unavailable', `${message.partition || 'Cluster'} is unavailable on ${message.cluster}.`);
   });
 

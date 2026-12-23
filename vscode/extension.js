@@ -156,7 +156,7 @@ class SidebarProvider {
         if (delivered && this.pendingPartition === target) this.pendingPartition = undefined;
       });
     } else if (message?.type === 'missingGroup' && this.kind === 'jobs') {
-      vscode.window.showInformationMessage(`No visible ${String(message.group || '').toLowerCase()} jobs on ${String(message.cluster || 'this cluster')} are in My Jobs. Check Archive if you moved them there.`);
+      vscode.window.showInformationMessage(`No visible ${String(message.group || '').toLowerCase()} jobs on ${String(message.cluster || 'this cluster')}${message.partition ? '/' + message.partition : ''} are in My Jobs. Check Archive if you moved them there.`);
     } else if (message?.type === 'missingPartition' && this.kind === 'status') {
       const target = message.partition ? `Partition ${message.partition} on ${message.cluster}` : `Cluster ${message.cluster}`;
       vscode.window.showInformationMessage(`${target} is unavailable in Cluster Status.`);
@@ -337,10 +337,11 @@ class JobsSidebarProvider extends SidebarProvider {
     this.pendingGroup = undefined;
   }
 
-  /** Focus My Jobs and reveal one cluster inside an active section. */
-  async revealGroup(group, cluster) {
-    if (!['RUNNING', 'PENDING', 'DEPENDING'].includes(group) || typeof cluster !== 'string' || !cluster) return;
-    this.pendingGroup = { group, cluster };
+  /** Focus My Jobs and highlight a cluster or partition within a state group. */
+  async revealGroup(group, cluster, partition = '') {
+    if (!['RUNNING', 'PENDING', 'DEPENDING', 'HELD', 'FAILED_DEPENDENCY'].includes(group)
+      || typeof cluster !== 'string' || !cluster || typeof partition !== 'string') return;
+    this.pendingGroup = { group, cluster, partition };
     this.disclosures[`group:active:${group}`] = true;
     const previousView = this.view;
     await vscode.commands.executeCommand('clusterWatcher.jobs.focus');
@@ -716,7 +717,7 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.stopService', () => controller.stop().catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.toggleTunnel', (name) => controller.toggleTunnel(String(name)).catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.refresh', () => coordinator.refresh()),
-    vscode.commands.registerCommand('clusterWatcher.showJobsGroup', (group, cluster) => jobsProvider.revealGroup(group, cluster).catch(reportError)),
+    vscode.commands.registerCommand('clusterWatcher.showJobsGroup', (group, cluster, partition) => jobsProvider.revealGroup(group, cluster, partition).catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.showPartition', (cluster, partition) => statusProvider.revealPartition(cluster, partition).catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.showCluster', (cluster) => statusProvider.revealPartition(cluster, '').catch(reportError)),
     vscode.commands.registerCommand('clusterWatcher.refreshJobs', refreshJobsWithFeedback),
@@ -815,4 +816,4 @@ function activate(context) {
 /** VS Code disposes all registered resources through the extension context. */
 function deactivate() {}
 
-module.exports = { activate, deactivate, SidebarProvider, ServiceController };
+module.exports = { activate, deactivate, SidebarProvider, JobsSidebarProvider, ServiceController };

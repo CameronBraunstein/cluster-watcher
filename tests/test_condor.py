@@ -118,6 +118,10 @@ class CondorTests(unittest.TestCase):
         snapshot = build_snapshot([status], self.now.isoformat(), 15)
         cluster = snapshot["clusters"][0]
         self.assertEqual(cluster["scheduler"], "condor")
+        for partition in cluster["partitions"]:
+            self.assertEqual(partition["gpus"]["allocated_to_user"], 1)
+            self.assertEqual(partition["user_nodes"], {"full": 0, "partial": 1})
+
         self.assertEqual([item["name"] for item in cluster["partitions"]], ["pool: A100", "pool"])
         self.assertEqual(cluster["resources"]["gpus"]["total"], 2)
         self.assertEqual(cluster["partitions"][0]["gpus"]["models"][0]["vram_gb"], 80)

@@ -206,7 +206,7 @@ In the browser and desktop app, messages arriving while the information pop-up
 is open are combined in that same scrollable pop-up. Repeated identical messages
 are shown once, and closing it clears the batch.
 
-**My Jobs** separates Running, Pending, Depending, and Held Jobs. Pending jobs are eligible to wait in the scheduler; Depending jobs await a dependency. Held Jobs contains jobs held by the user, an administrator, or a system policy, between Depending and Completed. Held cards show the scheduler's reason when available and do not show a start estimate. Failed dependencies, completed jobs, failures, and cancellations have their own sections. Active jobs are ordered by cluster, then newest submission time.
+**My Jobs** separates Running, Pending, Depending, and Held Jobs. Pending jobs are eligible to wait in the scheduler; Depending jobs await a dependency. Held Jobs contains jobs held by the user, an administrator, or a system policy, between Depending and Completed. Held cards show the scheduler's reason when available and do not show a start estimate. Failed dependencies, completed jobs, failures, and cancellations have their own sections. Within every status section, jobs are ordered by cluster, then partition, then newest submission time. Cluster and partition names use natural alphabetical ordering (for example gpu2 before gpu10).
 
 In an expanded dependency row, **⏳** means a prerequisite is still outstanding, **✓** means satisfied, and a plain red **✕** means it cannot be satisfied. The icon hover explains the referenced job. An empty cluster job bar says **No jobs running nor queued** on hover.
 
@@ -235,7 +235,23 @@ In the VS Code Cluster Status view, all job bars start after the widest cluster 
 - GPU and node availability bars start at the card’s left content edge, followed by **X/Y GPUs free** and **X/Y nodes free**. GPU counts describe schedulable free devices; node counts describe fully idle nodes. Fair-share bars start at the same left edge, with **Fairshare** after the bar (or **Pool share** for HTCondor). The GPU and node count text uses the same muted color as Fairshare; bar colors are unchanged. The bars stretch with the card, and long labels wrap in narrow views.
 - Slurm wait estimates for one-hour jobs requesting 1, 2, 4, 8, 16, 32, or 64 GPUs, when the site permits a probe. The configured partition wall-time cap applies to development partitions. HTCondor shows **FREE** when one host advertises enough free GPUs, **BUSY** when that GPU count fits a host but none is currently free, and **MULTI** when no single host has enough GPUs. These are capacity observations, not start-time estimates; matchmaking, access rules, and other users still apply.
 
-GPU and node availability bars show unavailable capacity in red on the left and free capacity in green on the right. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
+Each partition card has its own clickable job-status bar beside the partition
+name. It uses the same colors, job counts, GPU-hour hover details, and 0.9-second
+card highlight as the cluster bar, but clicking targets only that partition's
+jobs in My Jobs. Direct SSH host cards work the same way. Counts follow the
+job's reported partition (or direct host), not inferred GPU-model membership:
+aggregate submissions stay under the aggregate partition. A pending job listing
+several partitions appears in each requested partition and only once in the
+cluster total. HTCondor jobs reported under `pool` appear there rather than
+being assigned speculatively to GPU-model groups.
+
+GPU-request wait squares sit below the partition specifications and above Fairshare, GPUs free, and Nodes free. A separator divides the
+last cluster from the server toggle and URL. These layouts are shared by VS Code,
+the browser, and the desktop app.
+
+GPU availability bars run left to right: **red** for other allocations or unavailable capacity, **blue** for GPUs allocated to your running jobs, and **green** for free GPUs. Node bars use the same order, with **blue** for nodes whose entire reported CPU and GPU capacity is allocated to you and **light blue** for nodes you use partially. Hover text includes your allocation counts; the free fraction remains unchanged. This measures scheduler allocations, not hardware utilization or exclusive ownership of memory. CPU-only nodes use their CPU capacity for the full/partial distinction.
+
+Ownership is aggregated from per-node Slurm allocations or HTCondor slot owners, including usage visible through aggregate/overlapping partitions. It follows the capacity snapshot and is bounded by the reported allocated resources. Pending jobs do not color capacity blue; direct SSH hosts still have unknown availability. Slurm CPU placement is estimated from total CPUs and assigned nodes. A node is marked fully yours only when CPU totals cannot fit on the other assigned nodes without filling this one; ambiguous or uneven allocations can therefore appear partial. GPU requests from [squeue's per-node TRES field](https://slurm.schedmd.com/squeue.html) are counted on each assigned node rather than divided again. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
 
 **Keyboard navigation:** in Cluster Status, use **Tab** and **Shift+Tab** to reach
 job-bar buttons, warning icons, and partition cards (including direct SSH host

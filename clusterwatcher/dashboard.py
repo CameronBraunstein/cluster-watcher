@@ -162,13 +162,9 @@ class StatusStore:
             any(getattr(before, field) != getattr(after, field) for field in fields)
             or (before.capacity_updated_at is None) != (after.capacity_updated_at is None)
             or active_job_counts(before) != active_job_counts(after)
-            or (before.scheduler == "direct" and sorted(
-                (str(job.get("id")), str(job.get("partition")), str(job.get("state")))
-                for job in before.user_jobs or []
-            ) != sorted(
-                (str(job.get("id")), str(job.get("partition")), str(job.get("state")))
-                for job in after.user_jobs or []
-            ))
+            # A job can move partitions or change dependency/hold state while
+            # the cluster-wide totals remain unchanged.
+            or not StatusStore._stable_public_equal(before.user_jobs, after.user_jobs)
             for before, after in zip(previous, current)
         )
 

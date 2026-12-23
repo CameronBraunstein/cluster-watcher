@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -83,6 +84,20 @@ def _partitions(node: dict[str, object]) -> list[str]:
         for name in str(node.get("partitions", "")).split(",")
         if name and name != "(null)"
     ]
+
+
+def partition_job_summary(status: ClusterStatus, name: str) -> dict[str, object]:
+    """Summarize personal jobs explicitly reporting this partition or host.
+
+    A queued Slurm job can request several comma-separated partitions; it
+    appears in each requested partition, but once in the cluster total. Do
+    not infer submission partitions from overlapping node or GPU membership.
+    """
+    jobs = [job for job in status.user_jobs or [] if name in {
+        value.strip().rstrip("*") for value in str(job.get("partition", "")).split(",")
+    }]
+    scoped = replace(status, user_jobs=jobs)
+    return {"user_jobs": active_job_counts(scoped), "user_gpu_hours": active_gpu_hours(scoped)}
 
 
 def _resource(resource: object) -> dict[str, int]:
@@ -237,10 +252,20 @@ def _node_snapshot(cluster: str, partition: str, node: dict[str, object], partit
     gpu = _resource(node.get("gpu"))
     schedulable = _node_is_schedulable(node.get("state")) and partition_available is not False
     schedulable_idle = gpu["idle"] if schedulable else 0
+    mine = node.get("my_usage") or {}
+    my_cpu = min(max(0, int(mine.get("cpus", 0)), int(mine.get("cpus_confirmed", 0))), cpu["total"], cpu["allocated"])
+    my_gpu = min(max(0, int(mine.get("gpus", 0))), gpu["total"], gpu["allocated"])
+    used = my_cpu > 0 or my_gpu > 0
+    confirmed_cpu = min(my_cpu, max(0, int(mine.get("cpus_confirmed", my_cpu))))
+    full = used and confirmed_cpu == cpu["total"] and my_gpu == gpu["total"]
     return {
         "name": str(node.get("name", "")),
         "state": str(node.get("state", "unknown")),
         "cpus": cpu,
+        # Ownership refers to reported CPU/GPU allocation, not utilization or
+        # proof of exclusive access to memory and other resources.
+        "user_usage": {"cpus": my_cpu, "gpus": my_gpu,
+                       "node": "full" if full else "partial" if used else None},
         "gpus": {
             **gpu,
             "schedulable_idle": schedulable_idle,
@@ -284,6 +309,7 @@ def _partition_snapshot(
             unavailable_by_state[str(node["state"])] += unavailable
     result = {
         "name": name,
+        **partition_job_summary(status, name),
         "fair_share": partition_associations(status.fair_share, name),
         "rank": compute.get("rank"),
         "aggregate": bool(compute.get("aggregate", False)),
@@ -292,12 +318,17 @@ def _partition_snapshot(
         "priority_tier": priority_row.get("priority_tier"),
         "reported_nodes": sum(int(row["nodes"]) for row in slurm_rows if str(row.get("nodes", "")).isdigit()),
         "node_states": dict(sorted(Counter(str(node["state"]) for node in node_details).items())),
+        "user_nodes": {
+            "full": sum(node["user_usage"]["node"] == "full" for node in node_details),
+            "partial": sum(node["user_usage"]["node"] == "partial" for node in node_details),
+        },
         "cpus": {
             key: sum(int(node["cpus"][key]) for node in node_details)
             for key in ("total", "allocated", "idle")
         },
         "gpus": {
             "total": gpu_total,
+            "allocated_to_user": sum(node["user_usage"]["gpus"] for node in node_details),
             "allocated": gpu_allocated,
             "idle": gpu_idle,
             "schedulable_idle": schedulable_idle,
@@ -380,6 +411,7 @@ def _direct_members(status: ClusterStatus) -> list[dict[str, object]]:
     return [
         {
             "name": host,
+            **partition_job_summary(status, host),
             "reachable": host not in status.direct_host_errors,
             "error": status.direct_host_errors.get(host),
             "running": sum(job.get("state") == "RUNNING" and job.get("partition") == host

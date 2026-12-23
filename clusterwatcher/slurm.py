@@ -421,20 +421,37 @@ def collect_live_job_log_paths(machine: Machine, timeout: int, job_id: str) -> d
     return parse_job_log_paths(output)
 
 
-def user_node_usage(running_jobs: list[dict[str, object]]) -> dict[str, dict[str, int]]:
-    """Estimate each user's running CPU/GPU allocations per assigned node."""
+def user_node_usage(
+    running_jobs: list[dict[str, object]], node_capacities: dict[str, int] | None = None,
+) -> dict[str, dict[str, int]]:
+    """Estimate running allocations without dividing per-node GRES twice.
+
+    CPU totals do not expose uneven placement. With node capacities, also
+    compute a lower bound: CPUs that cannot fit on any other assigned node
+    must be on this one. Only this confirmed minimum may imply full ownership.
+    Parsed squeue GRES are already per-node. Legacy totals remain divided.
+    """
     usage: dict[str, dict[str, int]] = {}
     for job in running_jobs:
+        if job.get("state", "RUNNING") != "RUNNING":
+            continue
         nodes = job["nodes"]
         if not nodes:
             continue
         node_count = len(nodes)
-        cpus_per_node = (int(job["cpus"]) + node_count - 1) // node_count
-        gpus_per_node = (int(job["gpus"]) + node_count - 1) // node_count
+        cpus_per_node = int(job["cpus"]) // node_count
+        gpus_per_node = (gpu_count(str(job["gpu_gres_per_node"]))
+                         if "gpu_gres_per_node" in job else int(job["gpus"]) // node_count)
+        capacity_total = sum(node_capacities[name] for name in nodes) if (
+            node_capacities is not None and all(name in node_capacities for name in nodes)
+        ) else None
         for name in nodes:
             current = usage.setdefault(name, {"cpus": 0, "gpus": 0})
             current["cpus"] += cpus_per_node
             current["gpus"] += gpus_per_node
+            if node_capacities is not None:
+                confirmed = max(0, int(job["cpus"]) - capacity_total + node_capacities[name]) if capacity_total is not None else 0
+                current["cpus_confirmed"] = current.get("cpus_confirmed", 0) + confirmed
     return usage
 
 
@@ -688,7 +705,9 @@ def collect_status(
                     annotate_global_priority_ranks(
                         pending_jobs, parse_priority_counts(priority_section.stdout),
                     )
-                usage = user_node_usage(running_jobs)
+                usage = user_node_usage(running_jobs, {
+                    str(node["name"]): int(node["cpu"]["total"]) for node in status.nodes or []
+                })
                 releases = node_release_estimates(sections["releases"].output()) if capacity else None
                 for node in status.nodes or []:
                     node["my_usage"] = usage.get(str(node["name"]), {"cpus": 0, "gpus": 0})

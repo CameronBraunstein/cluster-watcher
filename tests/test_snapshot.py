@@ -251,6 +251,102 @@ class SnapshotTests(TimedTestCase):
         cluster = build_snapshot([status], "2026-09-22T10:00:00+00:00", 15)["clusters"][0]
         self.assertIsNone(cluster["user_gpu_hours"]["running"])
 
+    def test_partition_bars_count_only_reported_partitions_and_requested_lists(self):
+        """Partition bars share state rules without duplicating cluster totals."""
+        status = example_status()
+        status.partitions += [{"partition": "gpu-all"}, {"partition": "gpu-a"}]
+        status.user_jobs = [
+            {"id": "1", "state": "RUNNING", "partition": "gpu-a100", "gpus": 2,
+             "node_count": 1, "time_left_seconds": 3600},
+            {"id": "2", "state": "RUNNING", "partition": "gpu-all", "gpus": 4,
+             "node_count": 1, "time_left_seconds": 3600},
+            {"id": "3", "state": "PENDING", "partition": "gpu-a100, gpu-all*",
+             "gpus": 1, "node_count": 1, "time_limit_seconds": 7200},
+            {"id": "4", "state": "PENDING", "partition": "gpu-a100", "reason": "Dependency"},
+            {"id": "5", "state": "PENDING", "partition": "gpu-a100", "reason": "JobHeldUser"},
+            {"id": "6", "state": "PENDING", "partition": "gpu-a100", "reason": "DependencyNeverSatisfied"},
+            {"id": "7", "state": "COMPLETED", "partition": "gpu-a100"},
+        ]
+        for include_nodes in (True, False):
+            cluster = build_snapshot([status], None, 15, include_nodes=include_nodes)["clusters"][0]
+            parts = {p["name"]: p for p in cluster["partitions"]}
+            self.assertEqual(parts["gpu-a100"]["user_jobs"],
+                             {"running": 1, "pending": 1, "depending": 1, "held": 1, "failed_dependency": 1})
+            self.assertEqual(parts["gpu-all"]["user_jobs"]["running"], 1)
+            self.assertEqual(parts["gpu-a100"]["user_gpu_hours"]["running"], 2)
+            self.assertEqual(parts["gpu-all"]["user_gpu_hours"]["running"], 4)
+            self.assertEqual(parts["gpu-a100"]["user_gpu_hours"]["pending"], 2)
+            self.assertEqual(sum(parts["gpu-a"]["user_jobs"].values()), 0)
+            self.assertEqual(cluster["user_jobs"]["pending"], 1)
+            self.assertEqual(cluster["user_jobs"]["running"], 2)
+
+    def test_personal_capacity_is_bounded_and_survives_compact_snapshots(self):
+        """Blue ownership excludes pending jobs and distinguishes shared nodes."""
+        status = example_status()
+        status.nodes = [
+            {"name": "full", "partitions": "gpu-a100,gpu-all", "state": "ALLOCATED",
+             "cpu": {"total": 8, "allocated": 8, "idle": 0},
+             "gpu": {"total": 4, "allocated": 4, "idle": 0}, "my_usage": {"cpus": 8, "gpus": 4}},
+            {"name": "shared", "partitions": "gpu-a100,gpu-all", "state": "MIXED",
+             "cpu": {"total": 8, "allocated": 4, "idle": 4},
+             "gpu": {"total": 4, "allocated": 2, "idle": 2}, "my_usage": {"cpus": 2, "gpus": 1}},
+            {"name": "idle", "partitions": "gpu-a100,gpu-all", "state": "IDLE",
+             "cpu": {"total": 8, "allocated": 0, "idle": 8},
+             "gpu": {"total": 4, "allocated": 0, "idle": 4}, "my_usage": {"cpus": 99, "gpus": 99}},
+        ]
+        status.user_jobs = [{"state": "PENDING", "partition": "gpu-a100", "gpus": 500}]
+        for compact in (False, True):
+            partitions = build_snapshot([status], None, 15, include_nodes=not compact)["clusters"][0]["partitions"]
+            for part in partitions:
+                self.assertEqual(part["gpus"]["allocated_to_user"], 5)
+                self.assertEqual(part["gpus"]["schedulable_idle"], 6)
+                self.assertEqual(part["user_nodes"], {"full": 1, "partial": 1})
+
+    def test_cpu_only_and_all_gpu_but_partial_cpu_nodes_have_distinct_ownership(self):
+        """Owning every GPU alone does not imply owning the whole node."""
+        status = example_status()
+        status.nodes = [
+            {"name": "cpu", "partitions": "gpu-a100", "state": "ALLOCATED",
+             "cpu": {"total": 8, "allocated": 8, "idle": 0},
+             "gpu": {"total": 0, "allocated": 0, "idle": 0}, "my_usage": {"cpus": 8}},
+            {"name": "gpu", "partitions": "gpu-a100", "state": "MIXED",
+             "cpu": {"total": 8, "allocated": 8, "idle": 0},
+             "gpu": {"total": 4, "allocated": 4, "idle": 0}, "my_usage": {"cpus": 4, "gpus": 4}},
+        ]
+        part = build_snapshot([status], None, 15)["clusters"][0]["partitions"][0]
+        self.assertEqual(part["user_nodes"], {"full": 1, "partial": 1})
+        self.assertEqual(part["gpus"]["allocated_to_user"], 4)
+        status.nodes[0]["my_usage"]["cpus_confirmed"] = 0
+        part = build_snapshot([status], None, 15)["clusters"][0]["partitions"][0]
+        self.assertEqual(part["user_nodes"], {"full": 0, "partial": 2})
+
+
+    def test_slurm_personal_usage_keeps_per_node_gpus_and_conservative_cpu_estimates(self):
+        """Uniform per-node GPU requests are not divided by node count again."""
+        from clusterwatcher.slurm import user_node_usage
+        running = {"state": "RUNNING", "nodes": ["a", "b"], "cpus": 5,
+                   "gpus": 4, "gpu_gres_per_node": "gpu:a100:4"}
+        pending = {**running, "state": "PENDING", "cpus": 100, "gpus": 100}
+        self.assertEqual(user_node_usage([running, pending]),
+                         {"a": {"cpus": 2, "gpus": 4}, "b": {"cpus": 2, "gpus": 4}})
+        self.assertEqual(user_node_usage([running, running])["a"], {"cpus": 4, "gpus": 8})
+        uneven = {**running, "cpus": 16}
+        usage = user_node_usage([uneven], {"a": 8, "b": 16})
+        self.assertEqual(usage["a"]["cpus_confirmed"], 0)
+        self.assertEqual(usage["b"]["cpus_confirmed"], 8)
+        complete = user_node_usage([{**running, "cpus": 24}], {"a": 8, "b": 16})
+        self.assertEqual(complete["a"]["cpus_confirmed"], 8)
+        self.assertEqual(complete["b"]["cpus_confirmed"], 16)
+        status = example_status()
+        status.nodes = [{"name": name, "partitions": "gpu-a100", "state": "ALLOCATED",
+                         "cpu": {"total": total, "allocated": total, "idle": 0},
+                         "gpu": {"total": 4, "allocated": 4, "idle": 0}, "my_usage": complete[name]}
+                        for name, total in (("a", 8), ("b", 16))]
+        part = build_snapshot([status], None, 15)["clusters"][0]["partitions"][0]
+        self.assertEqual(part["user_nodes"], {"full": 2, "partial": 0})
+
+
+
     def test_running_gpu_hours_use_accounting_allocation_when_available(self):
         """Allocated TRES wins over a live GRES request that may be per node."""
         from clusterwatcher.models import AccountingSnapshot

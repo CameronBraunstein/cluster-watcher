@@ -328,6 +328,8 @@ class DirectTests(TimedTestCase):
         self.assertEqual(status.jobs, {"RUNNING": 1, "COMPLETED": 1})
         snapshot = build_snapshot([status], datetime.now(timezone.utc).isoformat(), 15)
         self.assertEqual(snapshot["clusters"][0]["direct_members"][0]["running"], 1)
+        self.assertEqual(snapshot["clusters"][0]["direct_members"][0]["user_jobs"]["running"], 1)
+        self.assertEqual(snapshot["clusters"][0]["direct_members"][1]["user_jobs"]["running"], 0)
         self.assertEqual(snapshot["clusters"][0]["partitions"], [])
         terminal = render_status_board(snapshot)
         self.assertIn("gpu-a.example (1 running)", terminal)

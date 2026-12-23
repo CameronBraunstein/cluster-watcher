@@ -180,7 +180,7 @@ class CapacityCadenceTests(TimedTestCase):
         self.assertEqual(status.jobs, {"RUNNING": 3})
         self.assertEqual(status.scheduling, previous.scheduling)
         self.assertEqual(status.capacity_updated_at, previous.capacity_updated_at)
-        self.assertEqual(status.nodes[0]["my_usage"], {"cpus": 4, "gpus": 1})
+        self.assertEqual(status.nodes[0]["my_usage"], {"cpus": 4, "gpus": 1, "cpus_confirmed": 4})
         self.assertEqual(status.nodes[0]["next_release"], "soon")
         self.assertNotIn("my_usage", previous.nodes[0])  # The previous snapshot is not mutated.
 
@@ -483,6 +483,14 @@ class ETagTests(TimedTestCase):
         later.user_jobs[0]["state"] = "COMPLETED"
         self.assertTrue(StatusStore._status_source_changed([before], [later]))
         self.assertTrue(StatusStore._snapshot_source_changed([before], [later]))
+
+    def test_partition_transfer_invalidates_snapshot_with_unchanged_cluster_totals(self):
+        """A job moving partition must refresh partition bars despite equal totals."""
+        before = ClusterStatus("alpha", "h", "alice", user_jobs=[
+            {"id": "1", "state": "PENDING", "partition": "gpu-a"}])
+        after = ClusterStatus("alpha", "h", "alice", user_jobs=[
+            {"id": "1", "state": "PENDING", "partition": "gpu-b"}])
+        self.assertTrue(StatusStore._snapshot_source_changed([before], [after]))
 
     def request(self, store: StatusStore, path: str, if_none_match: str | None = None) -> dict[str, object]:
         handler = object.__new__(make_handler(store))

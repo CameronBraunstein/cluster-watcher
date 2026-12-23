@@ -9,7 +9,7 @@ function extensionClasses() {
   const originalLoad = Module._load;
   try {
     Module._load = function load(request, parent, isMain) {
-      if (request === 'vscode') return { workspace: { getConfiguration: () => ({ get: (_key, fallback) => fallback }) } };
+      if (request === 'vscode') return { commands: { executeCommand: async () => {} }, workspace: { getConfiguration: () => ({ get: (_key, fallback) => fallback }) } };
       return originalLoad.call(this, request, parent, isMain);
     };
     return require('../extension');
@@ -94,4 +94,23 @@ test('one service timeout keeps the sidebar available, then repeated timeouts ma
   await controller.refreshStatus();
   assert.equal(controller.lifecycle.state, 'offline');
   assert.equal(availability.at(-1), false);
+});
+
+
+test('partition navigation retains its scope while My Jobs is still loading', async () => {
+  const { JobsSidebarProvider } = extensionClasses();
+  const provider = new JobsSidebarProvider({ get: (_key, fallback) => fallback, update: async () => {} });
+  for (const group of ['RUNNING', 'PENDING', 'DEPENDING', 'HELD', 'FAILED_DEPENDENCY']) {
+    await provider.revealGroup(group, 'inf', 'gpu-a');
+    assert.deepEqual(provider.pendingGroup, { group, cluster: 'inf', partition: 'gpu-a' });
+    assert.equal(provider.disclosures[`group:active:${group}`], true);
+    provider.showingData = true;
+    let received;
+    provider.view = { webview: { postMessage: async message => { received = message; return true; } } };
+    provider.receive({ type: 'ready' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(received, { type: 'jumpGroup', group, cluster: 'inf', partition: 'gpu-a' });
+    assert.equal(provider.pendingGroup, undefined);
+    provider.view = undefined;
+  }
 });

@@ -1114,7 +1114,7 @@ config_path = "/home/alice/clusters.toml"
         self.assertEqual(jobs[0]["elapsed_seconds"], 5400)
         self.assertEqual(jobs[0]["time_limit_seconds"], 43200)
         self.assertEqual(jobs[0]["time_left_seconds"], 37800)
-        self.assertEqual(user_node_usage(jobs)["gpu01"], {"cpus": 4, "gpus": 1})
+        self.assertEqual(user_node_usage(jobs)["gpu01"], {"cpus": 4, "gpus": 2})
         self.assertEqual(slurm_duration_seconds("2-03:04:05"), 183845)
         self.assertIsNone(slurm_duration_seconds("UNLIMITED"))
         self.assertEqual(node_release_estimates("gpu[01-02]|2026-09-21T12:00:00\n")["gpu02"], "2026-09-21T12:00:00Z")

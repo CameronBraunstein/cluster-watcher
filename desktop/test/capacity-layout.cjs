@@ -37,6 +37,17 @@ async function assertCapacityLayout(contents) {
             check(Math.abs(rect.width - first.width) < .1, 'Capacity tracks should share a width');
             check(rect.width >= 20, 'Capacity tracks must remain visible at narrow widths');
           }
+          const jobTrack = card.querySelector('.partition-title .cluster-job-track');
+          const waits = card.querySelector('.partition-waits');
+          const nodeRow = card.querySelectorAll('.partition-availability')[1];
+          const jobBox = jobTrack.getBoundingClientRect();
+          check(jobBox.height === 6 && jobBox.width >= 40, 'Partition job track stays thin and visible');
+          check(jobBox.left >= left && jobBox.right <= box.right, 'Partition job track fits inside the card');
+          check(waits.getBoundingClientRect().bottom <= card.querySelector('.partition-fair-share').getBoundingClientRect().top,
+            'GPU wait squares must sit above Fairshare and capacity rows');
+          const separator = doc.querySelector('.cluster-service-separator');
+          check(separator && separator.getBoundingClientRect().top >= group.getBoundingClientRect().bottom,
+            'A separator follows the final cluster before service controls');
           const fairshare = card.querySelector('.fair-share-title');
           check(fairshare.textContent === 'Fairshare', 'Fairshare label spelling must be compact');
           const labelColor = doc.defaultView.getComputedStyle(fairshare).color;

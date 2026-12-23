@@ -224,7 +224,7 @@ test('status shows every partition detail compactly without a card disclosure', 
   });
 
   const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:14ch">.*?<\/article>/s)[0];
-  assert.match(card, /<div class="card-summary-title partition-title"><span class="name">gpu-h100<\/span><span class="launchability"/);
+  assert.match(card, /<div class="card-summary-title partition-title"><span class="name">gpu-h100<\/span><span class="cluster-job-track"/);
   assert.match(card, /class="launch-block launch-wait-1"/);
   assert.match(card, /class="launch-block launch-blocked"[^>]*>×<\/span>/);
   assert.equal((card.match(/class="launch-shape"/g) || []).length, 7);
@@ -237,7 +237,7 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /\.partition-specs\{[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(html, /\.partition-title\{[^}]*flex-wrap:wrap/);
   assert.match(html, /\.partition-title>\.name\{[^}]*margin-right:auto/);
-  assert.match(html, /\.partition-title>\.launchability\{[^}]*flex:0 0 auto;margin-left:0/);
+  assert.match(html, /\.partition-waits>\.launchability\{margin-left:0;flex-wrap:wrap/);
   assert.match(html, /\.availability-cell\{display:flex;align-items:center;gap:2px;white-space:nowrap\}/);
   assert.match(html, /\.partition-availability\{[^}]*gap:0/);
   assert.match(html, /\.partition-availability>\.availability-cell\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,max-content\);column-gap:4px;flex:1 1 auto;min-width:0\}/);
@@ -248,10 +248,10 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(card, /aria-label="2 out of 8 GPUs free" title="2\/8 GPUs free">2\/8 GPUs free<\/span>/);
   assert.match(card, /aria-label="2 out of 7 nodes free" title="2\/7 nodes free">2\/7 nodes free<\/span>/);
   assert.ok(html.indexOf('class="unavailable"') < html.indexOf('class="available"'));
-  assert.match(html, /data-availability="2 idle, 4 allocated, 1 reserved, 1 down"/);
-  assert.match(html, /data-fast-tooltip="2 idle, 4 allocated, 1 reserved, 1 down"/);
-  assert.match(html, /data-availability="2 idle, 3 full, 1 reserved, 1 down"/);
-  assert.match(html, /data-fast-tooltip="2 idle, 3 full, 1 reserved, 1 down"/);
+  assert.match(html, /data-availability="2 idle, 4 allocated, 1 reserved, 1 down\n0 allocated to you"/);
+  assert.match(html, /data-fast-tooltip="2 idle, 4 allocated, 1 reserved, 1 down\n0 allocated to you"/);
+  assert.match(html, /data-availability="2 idle, 3 full, 1 reserved, 1 down\n0 fully allocated to you, 0 partially allocated to you"/);
+  assert.match(html, /data-fast-tooltip="2 idle, 3 full, 1 reserved, 1 down\n0 fully allocated to you, 0 partially allocated to you"/);
   assert.match(html, /const FAST_HOVER_DELAY_MS = 100/);
   assert.match(html, /document\.addEventListener\('mouseover'/);
   assert.match(html, /attributeFilter: \['title'\]/);
@@ -266,7 +266,7 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /data-fast-tooltip="3 running jobs\nGPU-hours unavailable"/);
   assert.match(html, /data-fast-tooltip="1 pending job\nGPU-hours unavailable"/);
   assert.doesNotMatch(html, /data-fast-tooltip="[^"]*(?:cluster_0|Click to view)/);
-  assert.doesNotMatch(html, /class="cluster-job-track"[^>]*data-fast-tooltip=/);
+  assert.doesNotMatch(html.match(/<summary>(.*?)<\/summary>/s)[1], /class="cluster-job-track"[^>]*data-fast-tooltip=/);
   assert.doesNotMatch(html, /class="cluster-login-host"|login-02\.example/);
   assert.match(html, /\.progress-fill\.running\{background:#2563eb\}/);
   assert.match(html, /\.progress-fill\.failed,\.progress-fill\.cancelled\{background:#60a5fa\}/);
@@ -349,7 +349,7 @@ test('small cluster job segments remain visible and job cards fit responsive col
   ] });
   assert.match(jobs, /\.job-card-grid,\.partition-card-grid\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,230px\),1fr\)\)/);
   assert.match(jobs, /<summary>Running \(3\)<\/summary><div class="job-card-grid"><details class="card"/);
-  assert.match(jobs, /const clusterCards = \[\.\.\.target\.querySelectorAll\('details\.card\[data-job-ref\]'\)\]\s+\.filter\(\(card\) => card\.dataset\.jobRef\.startsWith\(cluster \+ '\/'\)\)/);
+  assert.match(jobs, /const clusterCards = \[\.\.\.target\.querySelectorAll\('details\.card\[data-job-ref\]'\)\]\s+\.filter\(\(card\) => card\.dataset\.jobRef\.startsWith\(cluster \+ '\/'\)/);
   assert.match(jobs, /clusterCards\.forEach\(\(card\) => card\.classList\.add\('flash'\)\)/);
 });
 
@@ -896,7 +896,7 @@ test('remembered disclosure choices override default open/closed state', () => {
   });
   assert.match(html, /data-disclosure-key="group:active:RUNNING"><summary>/);
   assert.match(html, /data-disclosure-key="group:archive" open>/);
-  assert.match(html, /<details class="card" data-disclosure-key="[^"]+" data-job-ref="cluster_0\/7" open>/);
+  assert.match(html, /<details class="card" data-disclosure-key="[^"]+" data-job-ref="cluster_0\/7" data-job-partition="[^"]*" open>/);
 
   const status = renderStatus({ clusters: [{ name: 'cluster_0', host: 'login.example', reachable: false }] }, { 'cluster:cluster_0': false });
   assert.match(status, /data-disclosure-key="cluster:cluster_0"><summary><span class="cluster-disclosure" aria-hidden="true"><\/span><span class="cluster-summary"><span class="cluster-summary-main"><span class="cluster-summary-name" title="cluster_0">cluster_0<\/span>/);
@@ -1061,8 +1061,8 @@ test('pending cards show a labeled relative-priority gauge only in expanded cont
     { ...low, expected_start_at: null },
     { ...high, expected_start_at: null },
   ] }, { [`card:active:${jobKey(low)}`]: true });
-  assert.match(expanded, /data-job-ref="c\/1" open><summary>/);
-  assert.match(expanded, /data-job-ref="c\/1" open>.*?<\/summary><div class="card-body">.*?class="priority-context"/s);
+  assert.match(expanded, /data-job-ref="c\/1" data-job-partition="[^"]*" open><summary>/);
+  assert.match(expanded, /data-job-ref="c\/1" data-job-partition="[^"]*" open>.*?<\/summary><div class="card-body">.*?class="priority-context"/s);
 });
 
 test('partition launchability uses absolute configurable wait buckets, not priority factors', () => {
@@ -1674,4 +1674,94 @@ test('Fairshare is compact and only capacity count text shares its muted color',
   assert.doesNotMatch(html, /class="fair-share-title">Fair share/);
   assert.match(html, /\.fair-share-title,\.partition-availability \.availability-count\{color:var\(--vscode-descriptionForeground\)\}/);
   assert.match(html, /\.available\{background:var\(--cluster-watcher-green\)\}/);
+});
+
+test('partition cards have scoped job bars and waits above Fairshare and capacity', () => {
+  const html = renderStatus({ clusters: [{ name: 'inf', user_jobs: { running: 9 }, partitions: [{
+    name: 'gpu-a', user_jobs: { running: 2, pending: 1, depending: 1, held: 1, failed_dependency: 1 },
+    user_gpu_hours: { running: 3 }, gpus: { total: 4, schedulable_idle: 1 },
+  }] }] });
+  const card = html.match(/<article class="card partition-card"[^>]*>.*?<\/article>/s)[0];
+  for (const group of ['RUNNING', 'PENDING', 'DEPENDING', 'HELD', 'FAILED_DEPENDENCY']) {
+    assert.ok(card.includes(`data-args="[&quot;${group}&quot;,&quot;inf&quot;,&quot;gpu-a&quot;]"`));
+  }
+  assert.match(card, /2 running jobs\n3 GPU-hours remaining/);
+  assert.doesNotMatch(card, /9 running jobs/);
+  assert.ok(card.indexOf('cluster-job-track') < card.indexOf('partition-specs'));
+  assert.ok(card.indexOf('class="partition-waits"') < card.indexOf('class="partition-fair-share"'));
+  assert.ok(card.indexOf('class="partition-fair-share"') < card.indexOf('nodes free'));
+  assert.ok(card.indexOf('class="partition-waits"') < card.indexOf('class="launchability"'));
+  assert.match(html, /<\/details><hr class="cluster-service-separator"><div class="service-summary"/);
+  const direct = renderStatus({ clusters: [{ name: 'lab', scheduler: 'direct',
+    direct_members: [{ name: 'wks-a', user_jobs: { running: 1 } }],
+  }] });
+  assert.match(direct, /data-args="\[&quot;RUNNING&quot;,&quot;lab&quot;,&quot;wks-a&quot;\]"/);
+});
+
+test('partition jumps highlight only exact matching cards in the chosen cluster and state', () => {
+  const html = renderJobs({ jobs: [{ cluster: 'inf', partition: 'gpu-a', job_id: '1', state: 'RUNNING' }] });
+  assert.match(html, /data-job-partition="gpu-a"/);
+  const start = html.indexOf("if (event.data?.type !== 'jumpGroup') return;");
+  const end = html.indexOf("\n  });\n  document.addEventListener('click'", start);
+  assert.ok(start > 0 && end > start);
+  // Execute the actual generated webview handler against a small DOM stand-in.
+  const handle = new Function('event', 'document', 'api', 'remember', 'setTimeout', 'clearTimeout',
+    `let highlightedGroupCards = []; let groupHighlightTimer; ${html.slice(start, end)}`);
+  const card = (ref, partition) => ({
+    dataset: { jobRef: ref, jobPartition: partition },
+    highlighted: false, scrolled: false,
+    classList: { add() { this.owner.highlighted = true; }, remove() {} },
+    scrollIntoView() { this.scrolled = true; },
+  });
+  for (const state of ['RUNNING', 'PENDING', 'DEPENDING', 'HELD', 'FAILED_DEPENDENCY']) {
+    const cards = [card('inf/1', 'gpu-a'), card('inf/2', 'gpu-ab'), card('other/3', 'gpu-a'),
+      card('inf/4', 'gpu-b, gpu-a*'), card('inf/5', 'gpu-b')];
+    cards.forEach(item => { item.classList.owner = item; });
+    const target = { dataset: { disclosureKey: `group:active:${state}` }, open: false,
+      querySelectorAll: () => cards };
+    const missing = [];
+    handle({ data: { type: 'jumpGroup', group: state, cluster: 'inf', partition: 'gpu-a' } },
+      { querySelectorAll: () => [target] }, { postMessage: message => missing.push(message) },
+      () => {}, () => 1, () => {});
+    assert.deepEqual(cards.map(item => item.highlighted), [true, false, false, true, false]);
+    assert.equal(cards[0].scrolled, true);
+    assert.equal(target.open, true);
+    assert.equal(missing.length, 0);
+  }
+});
+
+test('every My Jobs state groups cards by cluster then partition then newest submission', () => {
+  const jobs = [];
+  for (const [group, state, reason] of [
+    ['running', 'RUNNING', ''], ['pending', 'PENDING', 'Priority'],
+    ['depending', 'PENDING', 'Dependency'], ['held', 'PENDING', 'JobHeldUser'],
+    ['completed', 'COMPLETED', ''], ['cancelled', 'CANCELLED', ''],
+  ]) {
+    for (const [id, cluster, partition, date] of [
+      ['z', 'zeta', 'gpu1', '2026-12-23'], ['ten', 'alpha', 'gpu10', '2026-12-23'],
+      ['old', 'alpha', 'gpu2', '2026-12-21'], ['new', 'alpha', 'gpu2', '2026-12-22'],
+    ]) jobs.push({ cluster, partition, job_id: `${group}-${id}`, state, reason, submit_at: `${date}T10:00:00Z` });
+  }
+  const refs = [...renderJobs({ jobs }).matchAll(/data-job-ref="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(refs, ['running', 'pending', 'depending', 'held', 'completed', 'cancelled'].flatMap(group =>
+    [`alpha/${group}-new`, `alpha/${group}-old`, `alpha/${group}-ten`, `zeta/${group}-z`]));
+});
+
+test('personal GPU and full or shared node allocations split red before green', () => {
+  const partition = { name: 'gpu', gpus: { total: 8, allocated: 6, allocated_to_user: 3, schedulable_idle: 2 },
+    node_states: { IDLE: 1, MIXED: 2, ALLOCATED: 1 }, user_nodes: { full: 1, partial: 1 } };
+  const html = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
+  const card = html.match(/<article class="card partition-card"[^>]*>.*?<\/article>/s)[0];
+  assert.match(card, /class="unavailable" style="width:37.5%"><\/span><span class="allocated-mine" style="width:37.5%"><\/span><span class="available" style="width:25%"/);
+  assert.match(card, /class="unavailable" style="width:25%"><\/span><span class="allocated-mine" style="width:25%"><\/span><span class="allocated-mine-partial" style="width:25%"><\/span><span class="available" style="width:25%"/);
+  assert.match(card, /3 allocated to you/);
+  assert.match(card, /1 fully allocated to you, 1 partially allocated to you/);
+  assert.match(card, />2\/8 GPUs free</);
+  assert.match(card, />1\/4 nodes free</);
+  assert.match(html, /\.allocated-mine\{background:#2563eb\}/);
+  assert.match(html, /\.allocated-mine-partial\{background:#60a5fa\}/);
+  partition.gpus.allocated_to_user = 99;
+  const raced = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
+  assert.match(raced, /class="allocated-mine" style="width:75%"/);
+  assert.doesNotMatch(raced, /width:-/);
 });
