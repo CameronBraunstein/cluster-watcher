@@ -4,9 +4,31 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+## 0.2.6 - 2026-12-23
+
 - Install standalone backends as one-folder archives, reusing bundled libraries
   across commands and preserving older runtimes during updates. Includes updated
   installers, safe archive handling, and a reproducible startup benchmark.
+- Monitor configured storage paths in cluster summaries with cached capacity,
+  compact occupancy indicators, and three-significant-digit free-space labels.
+  Share one reading across clusters; refresh paths sequentially per collector.
+- Support explicit Linux user-quota monitoring, preserve readings through failures,
+  and show an exclamation mark with the amount over quota. Directory scans are
+  disabled; filesystem and quota checks stay independent of job polling.
+- Retrieve rotated passwords from Linux Secret Service through libsecret, with
+  credential-group defaults, keyring store/clear commands, and OTP prompts only
+  when SSH requests them. No secret-tool installation is required.
+- Add partition-specific job bars and navigation. Sort active jobs by cluster,
+  partition, and submission time, and show your GPU/node allocations in blue
+  with separate hover details for each availability segment.
+- Improve keyboard access to partition cards, capacity segments, and warnings;
+  simplify capacity labels and keep storage indicators aligned in narrow views.
+- Keep reachable workstation capacity visible when another direct host fails,
+  and allow individual workstation hosts to be ignored in configuration.
+- Restore individual job-completion alerts with a Close all alerts action, and
+  show group-login actions only when multiple group members are logged out.
+- Automatically prune superseded test runtimes and desktop packages while
+  preserving the newest artifacts and those referenced by active processes.
 
 ## 0.2.5 - 2026-12-06
 
@@ -284,8 +306,6 @@ First public release.
 - Status bar summary of running and pending jobs (`clusterWatcher.statusBar`).
 - Welcome screen with buttons to start the service, run the setup wizard, or
   edit the configuration; the configuration is validated on save.
-
-## Unreleased
 
 ## 0.1.4 — 2026-10-07
 

@@ -121,15 +121,22 @@ class NativeKeyringTests(TimedTestCase):
         self.assertEqual(self.native.secret_password_lookupv_binary_sync.call_count, 2)
 
     def test_missing_library_is_actionable(self):
-        with patch("clusterwatcher.libsecret.C.CDLL", side_effect=OSError("sensitive detail")):
+        """Simulate a missing Linux library independently of the test host OS."""
+        with patch("clusterwatcher.libsecret.sys.platform", "linux"), \
+             patch("clusterwatcher.libsecret.C.CDLL", side_effect=OSError("sensitive detail")):
             with self.assertRaisesRegex(KeyringPasswordError, "System libsecret") as caught:
                 load_library()
         self.assertNotIn("sensitive detail", str(caught.exception))
 
     def test_unavailable_platform_is_explicit(self):
-        with patch("clusterwatcher.libsecret.sys.platform", "darwin"):
-            with self.assertRaisesRegex(KeyringPasswordError, "requires Linux"):
-                load_library()
+        """Unsupported systems fail before trying to load a Linux library."""
+        for platform in ("darwin", "win32"):
+            with self.subTest(platform=platform), \
+                 patch("clusterwatcher.libsecret.sys.platform", platform), \
+                 patch("clusterwatcher.libsecret.C.CDLL") as library:
+                with self.assertRaisesRegex(KeyringPasswordError, "requires Linux"):
+                    load_library()
+                library.assert_not_called()
 
     def test_empty_oversized_multiline_and_invalid_utf8_values_are_rejected(self):
         for value in (b"", b"x" * 17000, b"secret\nsecond", b"secret\x00", b"\xff"):
