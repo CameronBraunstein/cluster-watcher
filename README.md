@@ -249,12 +249,12 @@ GPU-request wait squares sit below the partition specifications and above Fairsh
 last cluster from the server toggle and URL. These layouts are shared by VS Code,
 the browser, and the desktop app.
 
-GPU availability bars run left to right: **red** for other allocations or unavailable capacity, **blue** for GPUs allocated to your running jobs, and **green** for free GPUs. Node bars use the same order, with **blue** for nodes whose entire reported CPU and GPU capacity is allocated to you and **light blue** for nodes you use partially. Hover text includes your allocation counts; the free fraction remains unchanged. This measures scheduler allocations, not hardware utilization or exclusive ownership of memory. CPU-only nodes use their CPU capacity for the full/partial distinction.
+GPU availability bars run left to right: **red** for other allocations or unavailable capacity, **blue** for GPUs allocated to your running jobs, and **green** for free GPUs. Node bars use the same order, with one **blue** segment for all nodes where you have any allocation. Hovering over a colored segment outlines just that segment in white and shows only its count: red covers other allocations or unavailable capacity, blue covers your allocations, and green covers free capacity. The blue node tooltip lists “partially allocated” and “fully allocated” counts separately, omitting zero-count categories. The green GPU tooltip reads “x idle”; the red GPU tooltip breaks down allocations belonging to others and unavailable states such as reserved, drained, down, and powered off, excluding your blue allocations and green idle GPUs. Each segment is also reachable with Tab and shows the same outline and tooltip on keyboard focus. Labels beside the bars show total capacity only, such as **8 GPUs** and **4 nodes**; free counts remain in the green-segment tooltip. The red node tooltip breaks down states such as mixed, allocated, reserved, and down, omitting zero counts and excluding nodes already shown in blue. Idle nodes in a disabled partition appear as “partition unavailable”. This state breakdown requires the updated backend; older compact snapshots without ownership-by-state data show “unknown” rather than guessing. This measures scheduler allocations, not hardware utilization or exclusive ownership of memory. CPU-only nodes use their CPU capacity for the full/partial distinction.
 
 Ownership is aggregated from per-node Slurm allocations or HTCondor slot owners, including usage visible through aggregate/overlapping partitions. It follows the capacity snapshot and is bounded by the reported allocated resources. Pending jobs do not color capacity blue; direct SSH hosts still have unknown availability. Slurm CPU placement is estimated from total CPUs and assigned nodes. A node is marked fully yours only when CPU totals cannot fit on the other assigned nodes without filling this one; ambiguous or uneven allocations can therefore appear partial. GPU requests from [squeue's per-node TRES field](https://slurm.schedmd.com/squeue.html) are counted on each assigned node rather than divided again. Running-job progress is blue in the browser and VS Code; failed (early or timeout) and cancelled jobs use a paler blue to distinguish them. Pending uses red and completed uses green.
 
 **Keyboard navigation:** in Cluster Status, use **Tab** and **Shift+Tab** to reach
-job-bar buttons, warning icons, and partition cards (including direct SSH host
+job-bar buttons, capacity-bar segments, warning icons, and partition cards (including direct SSH host
 cards). A focused warning shows the same explanation as hovering; **Escape**
 dismisses it. Warnings and cards have visible keyboard-focus outlines. Cards
 remain expanded and do not act as buttons. Cards inside a collapsed cluster are
@@ -271,166 +271,103 @@ The browser now uses the same compact cluster groups and partition cards as the 
 ### Storage monitoring
 
 Add one `[[storage]]` entry per remote path to `clusters.toml`. Each entry appears
-as a compact row beneath its cluster's job bar, including when that cluster
-is collapsed: a circular usage indicator followed by **scratch 59 TB left**. Storage names align with the cluster names; the circles are centered in the
-same left-hand column as the cluster dropdown triangles, whether expanded or collapsed. Wrapped text keeps that alignment, and unnamed storage aligns
-its capacity text in the same position. It shows only the configured name and available filesystem space, without decimals.
-The remaining amount uses `df`’s available bytes (excluding reserved space),
-not total capacity minus used space, and is not your remaining personal quota.
-If `name` is omitted, no name or path basename is displayed; only the capacity
-text accompanies the circle.
-The circle fills clockwise from twelve o’clock with relative occupancy; its
-filled sector uses the original storage-bar gradient: green (`#16a34a`) at 0%,
-yellow (`#eab308`) at 75%, and red (`#dc2626`) at 100%, smoothly interpolated
-between those stops. Hover over the row, or focus it with **Tab**, for the
-path, used/available/total capacity, last successful check, and any error.
+under its cluster even when collapsed, as a circular occupancy indicator and
+**scratch 58.8 TB free**. Names align with cluster names; circles align with the
+expand/collapse triangles. Omit `name` to show only the remaining space.
 
 ```toml
 [[storage]]
-cluster = ["inf", "wks"]               # One reading displayed under both clusters
-name = "scratch"                       # Optional; omit for capacity text only
-path = "/scratch/inf0/user/cbraunst"     # Absolute path on the remote machine
-metric = "filesystem"                  # Currently the only supported metric
-# refresh_seconds = 300                # Optional; 30–86400 seconds
-# timeout_seconds = 10                 # Optional; 1–120 seconds
-# usage_source = "directory"           # Default; "quota" uses Linux user accounting instead
-# directory_usage = "auto"             # Default; true forces scans, false disables them
-# directory_refresh_seconds = 43200    # Default: 12 hours; range 300–86400 seconds
-# directory_timeout_seconds = 3600     # Default: 1 hour; range 1–3600 seconds
+cluster = ["inf", "wks"]               # One reading shared by both clusters
+name = "scratch"                       # Optional
+path = "/scratch/inf0/user/cbraunst"     # Absolute remote path
+# refresh_seconds = 300                # Default: five minutes; range 30–86400
+# timeout_seconds = 10                 # Default: ten seconds; range 1–120
 ```
 
-`cluster` accepts one name or a nonempty array of unique configured names.
-A shared entry is collected and cached **once**, then shown under every listed
-cluster. The collector is the first visible cluster in the array whose
-`scheduler` is not `"direct"`; if all are direct, it is the first visible cluster.
-Thus `["wks", "inf"]` still checks through INF when WKS is direct and INF is not.
-When both qualify equally, array order wins, independent of `[[machine]]` order.
-Hidden clusters are excluded. The selected collector is fixed; a connection
-failure is shared across the displays rather than launching duplicate checks
-through another cluster. For a selected direct cluster with multiple hosts,
-`host` must identify its member to use. It is not required merely because a
-viewing cluster has multiple hosts. Shared rows expose `collector` and `clusters`
-in the API; hover text identifies the checking cluster. Declare an overlapping
-path only once per displayed cluster.
+By default, filesystem capacity is checked using `df -Pk`. **No recursive
+directory scans run**, even if older configuration contains `directory_usage`,
+`directory_refresh_seconds`, or `directory_timeout_seconds`. Those legacy scan
+options are accepted but ignored and can be removed.
 
-This measures the **shared filesystem containing the path**, not the size of
-that directory and not a user/project quota. Two paths on the same filesystem
-therefore show the same capacity. Utilization follows `df`: used divided by
-used plus user-available space; blocks reserved from ordinary users are excluded
-from that percentage. Sizes use decimal units (1,000 bytes per KB), automatically choosing KB, MB,
-GB, TB, PB, or EB from the total capacity. Displayed capacities are rounded to whole numbers; underlying
-API capacities remain exact byte counts.
-Entries are identified by cluster, optional host, and path; `name` is only a display label.
+For personal user quotas, set `usage_source = "quota"` on the storage entry:
 
-Checks reuse noninteractive SSH connections, follow `submission_host` when
-configured, and run separately from jobs and capacity polling. A configured
-login-node failover uses the current selected endpoint for each bounded check.
-For a direct SSH cluster with several machines, add `host = "member-host"` to
-select one of its configured hosts. No scheduler job is launched.
-Directory scanning defaults to automatic mount-root detection. The remote host
-needs `df` with `-Pk` and `--` support (standard
-on Linux); GNU `timeout` also bounds the remote command when available.
+```toml
+[[storage]]
+cluster = "lst"
+name = "nethome"
+path = "/nethome/cameronb"
+usage_source = "quota"
+```
 
-**Directory usage versus filesystem usage:** `df -h .` describes the entire
-filesystem containing the directory, including other users' files and filesystem
-overhead. It does not measure that directory. Automatic mode also runs
-`du -skx` for subdirectories, after resolving the configured path. Directory and quota readings remain in the hover text; the visible row always
-shows only the filesystem space left, for example **scratch 59 TB left**.
-The circle always represents filesystem utilization. These are disk-space
-measurements, not RAM or a personal storage quota. `df -h` normally uses binary
-units, whereas this dashboard uses decimal units, so its numbers can differ too.
+This queries Linux `quota -w -v -p -u <username>`, matching the filesystem
+containing the path. The circle and remaining-space label then use **your user
+quota across that filesystem**, not shared free space or this directory's size.
+Capacity is the soft quota, falling back to the hard limit only when no soft
+quota is set. Remaining space is `max(0, limit - used)`; exceeding the limit
+replaces the circle with a red exclamation mark (❗) and shows the excess,
+for example **nethome 27.4 GB over**. Exactly at the limit, the circle stays full
+and the text reads **0 B free**. Excess amounts also use three significant digits. Temporary grace-period capacity above the
+soft quota is excluded. The four-line tooltip labels these values as **Quota
+used**, **Quota available**, and **Quota total**. File-count quotas are not shown.
+If neither limit is finite, or the quota command fails, the row shows a warning
+and retains any previous successful quota reading; it never falls back to
+shared filesystem space or directory scans. GPFS-specific, group, and project
+quota commands are not supported.
 
-Directory scans measure allocated blocks, not apparent file sizes. They include
-hidden files and stay on the selected filesystem (`-x`). The configured path
-may be a symlink; it is resolved before checking. Symlinks inside the directory
-are not followed.
-Deleted-but-open files, snapshots, metadata, sparse files, permissions, and changes
-during scanning can cause further differences from `df`. An incomplete scan is
-reported as an error rather than displaying its partial total.
+Quota checks use the same five-minute default cadence and ten-second remote
+budget (plus two seconds of local SSH grace). Existing `usage_source = "quota"`
+entries work without config changes; restart the updated backend to apply this.
+The legacy `usage_source = "directory"` value means filesystem capacity only.
 
-`directory_usage` is optional and accepts three modes:
+For default filesystem entries, the free amount is `df`'s user-available space,
+excluding reserved blocks—not
+`total - used`, directory size, or remaining personal quota. Two directories on
+the same filesystem therefore show the same capacity. Decimal units (1,000
+bytes per KB) are selected separately for each value. Space is formatted with
+**three significant digits**: `144 GB`, `27.4 GB`, `27.0 GB`, `3.52 GB`.
+Zero is displayed as `0 B`; API values remain exact byte counts.
 
-- **`"auto"` (default):** check the resolved remote path using util-linux
-  `mountpoint`; skip scans for mount roots and scan subdirectories.
-- **`true`:** always scan, including mount roots.
-- **`false`:** disable directory checks entirely.
+Hover over the circle/row, or focus it with Tab, for exactly four lines:
+the full configured path, **Used**, **Available**, and **Total** capacity.
+Refresh errors have a separate warning-icon tooltip. The circle fills clockwise
+from twelve o'clock using the existing green–yellow–red gradient (green at 0%,
+yellow at 75%, red at 100%). For filesystem readings, utilization follows `df`:
+used divided by used plus user-available space; quota readings use the selected
+quota limit instead. A failed refresh retains the last successful reading
+with a warning; before any successful reading, it shows Loading or Unavailable.
 
-Auto detection is a heuristic to avoid rescanning whole mounted shares, not a
-promise that `df` and `du` would match. The check runs on the directory refresh
-schedule, so mount changes are detected without restarting. Skipped scans do
-not show an error; the hover text explains the decision. If `mountpoint` is
-missing or the path cannot be checked, no scan starts and a warning explains why.
+`cluster` accepts one name or an array of names. A shared path is checked and
+cached once, then displayed under each listed cluster. The collector is the first
+visible cluster in the array whose scheduler is not `direct`; otherwise array
+order decides. Thus `["wks", "inf"]` checks through INF when WKS is direct.
+Hidden clusters are excluded, and a collector failure does not trigger duplicate
+checks elsewhere. For a selected direct cluster with several machines, specify
+`host = "member-host"`. Declare each path only once per displayed cluster.
 
-For a filesystem with working Linux user accounting, set `usage_source = "quota"`
-to replace recursive scans with the fast `quota -w -v -p -u <username>` query.
-This mode adds **user usage**, soft/hard limits, and scope to the tooltip.
-It matches the quota record to the exact filesystem reported by `df` for the
-configured path. It counts that user's files **across the filesystem**, not just
-this directory, and never changes the circle's filesystem-wide meaning. Zero
-quota limits are shown as “none.” If the command is missing, unsupported, or
-returns no matching record, a warning appears; it does not fall back to `du`.
-Quota checks use `refresh_seconds` and `timeout_seconds` (plus two seconds of
-local SSH grace). `directory_usage` and the directory-specific settings are
-ignored in quota mode. GPFS-specific `mmlsquota`, group quotas, and project quotas
-are not currently supported by this adapter.
+Checks reuse noninteractive SSH sessions, follow `submission_host`, and run
+independently of scheduler/job refreshes. Paths on the same checking cluster run
+sequentially; up to eight checking clusters run concurrently. No scheduler job
+is launched. The remote host needs `df` supporting `-Pk` and `--`; GNU `timeout`
+also bounds the remote command when available. Quota entries require GNU
+`timeout`, `df --output=source`, and the Linux `quota` command. Opening or refreshing the page
+reads cached data rather than forcing new SSH checks.
 
-There is no general instant directory-size counter. `du -s` and
-`du --max-depth=0` still traverse the tree; they only summarize the output.
-User accounting can avoid that traversal, but has a different scope.
+Successful filesystem and quota readings persist across restarts. Fresh cached
+values are reused until due; expired values appear while a background refresh
+runs. Directory cache entries are ignored. Quota and filesystem caches stay
+separate, so changing the source cannot reuse the wrong capacity. On Linux,
+the cache lives under
+`$XDG_CACHE_HOME/cluster-watcher/storage/`, or `~/.cache/cluster-watcher/storage/`;
+on macOS under `~/Library/Caches/cluster-watcher/storage/`, and on Windows under
+`%LOCALAPPDATA%/cluster-watcher/storage/`. Each configuration has its own private,
+atomically written cache. Keys include the cluster, account, route, and path;
+changing hosts or users cannot reuse unrelated readings. Deleting the cache
+forces fresh checks. It contains capacity metadata, not directory listings.
 
-Because recursive scans can be expensive on shared storage, results are
-cached for 12 hours by default. Detection and scanning share a one-hour remote timeout
-(with a two-second local SSH grace period). SSH connection establishment still
-uses the shorter `timeout_seconds` budget, so a failed connection does not wait
-for an hour. The remote host must provide GNU
-`timeout`; without it, the scan is skipped with an error. Directory and filesystem
-checks run independently and publish as each finishes. Directory timeouts retain
-the previous directory reading with a warning and its own update time, without
-marking a fresh filesystem reading as stale. The UI shows **Directory loading…**
-or **Directory unavailable** if no directory reading exists yet.
-
-**Fast startup and independent polling:** successful filesystem, directory, and
-quota readings are saved locally and restored on restart. Fresh cached values
-retain their timestamps and are reused until their normal refresh is due.
-Expired values appear immediately, labeled as cached in the tooltip, while
-refresh runs in the background. Failed checks never replace the last successful
-value on disk. A first-ever directory scan still needs to finish successfully
-before there is anything to restore; this does not increase scan timeouts.
-
-On Linux the cache is under `$XDG_CACHE_HOME/cluster-watcher/storage/`, or
-`~/.cache/cluster-watcher/storage/` by default (macOS: `~/Library/Caches/cluster-watcher/storage/`;
-Windows: `%LOCALAPPDATA%/cluster-watcher/storage/`). Each configuration has its own
-cache file, written atomically with private permissions. Readings are keyed by
-cluster, account, connection route, path, and measurement type, so changing
-hosts or users does not reuse unrelated data. Corrupt/unwritable caches are
-ignored. The cache stores capacity metadata and timestamps, not directory
-listings or file contents; it can safely be deleted to force fresh checks.
-
-Filesystem and quota checks have a separate pool of up to eight workers.
-Recursive checks have their own loop, with at most two checking clusters active
-at once. **Spaces on the same checking cluster are scanned sequentially**, in
-configuration order, and each reading is published as soon as it finishes.
-The fast queue also processes its spaces sequentially per checking cluster.
-The two queues remain independent: a long `du` cannot delay inexpensive `df` or
-quota updates. Directory scans are due 12 hours after their previous completion;
-filesystem/quota readings retain their five-minute default cadence.
-Results are published individually. Jobs and scheduler polling remain independent.
-
-Without a cached reading, storage starts with a striped unknown indicator, its name, and **Loading…**. Failed checks
-show **Unavailable** until a reading succeeds; later failures retain the previous capacity and indicator with a warning and its last
-successful update time. Storage failures do not remove jobs or partition data.
-Checks normally repeat every five minutes and have a ten-second SSH/process
-deadline per target. Refreshing the page reads the cache; it does not force a
-new remote check. Restart the backend after editing storage configuration.
-
-The VS Code extension, browser, and desktop app share this display. Storage rows
-are also exposed as `clusters[].storage` in both full and summary
-`/api/v1/snapshot` responses and in `/api/status`. Paths are included in those
-responses; use the usual loopback service or SSH tunnel for private monitoring.
-Depending on the selected source, each storage row contains `directory` or
-`quota`, with `used_bytes` and its own status, error, stale/cached flags, and
-check/update timestamps. Quota readings include `scope = "user_filesystem"`,
-`username`, `filesystem`, `soft_limit_bytes`, and `hard_limit_bytes`.
+VS Code, browser, and desktop share this display. Storage rows are exposed as
+`clusters[].storage` in full and summary snapshots and `/api/status`, including
+the path, exact byte counts, timestamps, and stale/error flags. Keep the service
+on loopback or use an SSH tunnel for private monitoring.
 
 ### What the numbers mean
 

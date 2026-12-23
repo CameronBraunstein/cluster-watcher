@@ -1,8 +1,7 @@
 """Bounded SSH filesystem checks and an independent cache for dashboard storage.
 
-df reports the filesystem containing the configured path. Optional du scans
-report directory disk usage on a separate cadence. Neither measures quotas.
-Failures retain the last successful reading independently for each check.
+Dashboard polling uses filesystem capacity or explicitly configured user quotas.
+Directory scans never run. Failed checks retain the last successful reading.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
@@ -18,7 +17,7 @@ import time
 from .models import Machine, StorageTarget
 from .ssh import run_remote
 from .storage_cache import StorageCache, storage_cache_key
-from .storage_quota import collect_quota
+from .storage_quota import collect_quota, quota_capacity
 
 _MOUNT_ROOT = "CLUSTER_WATCHER_DIRECTORY_MOUNT_ROOT"
 
@@ -148,52 +147,38 @@ class StorageMonitor:
                 self._targets.setdefault(key, (collector, target))
                 self._audiences[key] = target.clusters or (machine.name,)
         self._lock = threading.Lock()
-        self._lane_locks = {"fast": threading.Lock(), "directory": threading.Lock()}
+        self._refresh_lock = threading.Lock()
         self._cache = StorageCache(cache_path)
-        self._next_due: dict[tuple[tuple[str, str | None, str], str], float] = {}
+        self._next_due: dict[tuple[str, str | None, str], float] = {}
         self._revision = 0
         self._stop: threading.Event | None = None
         self._rows = {key: {"name": t.name,
                            "path": t.path, "metric": t.metric,
+                           "usage_source": "quota" if t.usage_source == "quota" else "filesystem",
                            "collector": m.name, "clusters": list(self._audiences[key]),
                            "host": t.host or m.submission_host or m.host,
                            "refresh_seconds": t.refresh_seconds, "timeout_seconds": t.timeout_seconds,
                            "status": "loading", "stale": False, "error": None,
                            "updated_at": None, "checked_at": None}
                       for key, (m, t) in self._targets.items()}
-        for key, (_, target) in self._targets.items():
-            kind = "quota" if target.usage_source == "quota" else "directory"
-            if kind == "quota" or target.directory_usage:
-                self._rows[key][kind] = {
-                    "status": "loading", "error": None, "stale": False,
-                    "checked_at": None, "updated_at": None,
-                    "refresh_seconds": self._interval(target, kind),
-                    "timeout_seconds": target.timeout_seconds if kind == "quota" else target.directory_timeout_seconds}
+        for key in self._targets:
             self._restore(key)
 
-    @staticmethod
-    def _interval(target: StorageTarget, kind: str) -> int:
-        """Use the slow cadence only for recursive directory work."""
-        return target.directory_refresh_seconds if kind == "directory" else target.refresh_seconds
-
-    def _kinds(self, target: StorageTarget) -> tuple[str, ...]:
-        """Quota mode replaces du; it must never silently become a directory size."""
-        if target.usage_source == "quota":
-            return ("filesystem", "quota")
-        return ("filesystem", "directory") if target.directory_usage else ("filesystem",)
-
     def _restore(self, key: tuple[str, str | None, str]) -> None:
-        """Show persisted successes immediately, scheduling only expired entries."""
+        """Restore the selected source only; never reuse df as user quota space."""
         machine, target = self._targets[key]
-        for kind in self._kinds(target):
-            reading = self._cache.get(storage_cache_key(machine, target, kind), kind)
-            if reading is None:
-                continue
-            age = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(reading["updated_at"])).total_seconds())
-            interval = self._interval(target, kind)
-            previous = self._rows[key] if kind == "filesystem" else self._rows[key][kind]
-            previous.update(reading, cached=True, stale=age >= interval, error=None)
-            self._next_due[(key, kind)] = time.monotonic() + max(0, interval - age)
+        kind = "quota" if target.usage_source == "quota" else "filesystem"
+        reading = self._cache.get(storage_cache_key(machine, target, kind), kind)
+        if reading is None:
+            return
+        if kind == "quota":
+            try:
+                reading = quota_capacity(reading)
+            except ValueError:
+                return
+        age = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(reading["updated_at"])).total_seconds())
+        self._rows[key].update(reading, cached=True, stale=age >= target.refresh_seconds, error=None)
+        self._next_due[key] = time.monotonic() + max(0, target.refresh_seconds - age)
 
     @property
     def revision(self) -> int:
@@ -211,75 +196,60 @@ class StorageMonitor:
             return result
 
     def refresh_due(self, lane: str | None = None) -> None:
-        """Refresh independent fast/slow queues; a directory cannot occupy a df worker.
+        """Refresh filesystem or quota capacity, serially per checking cluster.
 
-        The no-argument form waits for both queues, useful for one-shot callers.
-        The service runs each lane on its own loop so slow scans cannot hold up
-        later filesystem or quota rounds either.
+        The old directory lane is a no-op for callers using the former API.
+        Legacy directory configuration never starts supplementary scans.
         """
-        if lane is None:
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(self.refresh_due, ("fast", "directory")))
+        if lane == "directory":
             return
-        if not self._lane_locks[lane].acquire(blocking=False):
+        if lane not in (None, "fast"):
+            raise ValueError(f"Unknown storage lane: {lane}")
+        if not self._refresh_lock.acquire(blocking=False):
             return
         try:
             now = time.monotonic()
-            due = [(key, kind) for key, (_, target) in self._targets.items()
-                   for kind in self._kinds(target)
-                   if (kind == "directory") == (lane == "directory")
-                   and now >= self._next_due.get((key, kind), float('-inf'))]
-            if not due:
-                return
-            collectors = {"filesystem": collect_storage, "directory": collect_directory, "quota": collect_quota}
             groups = {}
-            for key, kind in due:
-                groups.setdefault(key[0], []).append((key, kind))
-            with ThreadPoolExecutor(max_workers=min(2 if lane == "directory" else 8, len(groups)),
-                                    thread_name_prefix=f"storage-{lane}") as pool:
-                futures = [pool.submit(self._collect_group, checks, collectors) for checks in groups.values()]
+            for key in self._targets:
+                if now >= self._next_due.get(key, float('-inf')):
+                    groups.setdefault(key[0], []).append(key)
+            if not groups:
+                return
+            with ThreadPoolExecutor(max_workers=min(8, len(groups)), thread_name_prefix="storage-fast") as pool:
+                futures = [pool.submit(self._collect_group, keys) for keys in groups.values()]
                 for future in as_completed(futures):
                     future.result()
         finally:
-            self._lane_locks[lane].release()
+            self._refresh_lock.release()
 
-    def _collect_group(self, checks: list, collectors: dict) -> None:
-        """Check spaces serially on one collector, publishing each before the next.
-
-        The fast and directory lanes stay independent: a long du must not block
-        capacity data. Within each lane there is only one operation per cluster.
-        """
-        for key, kind in checks:
+    def _collect_group(self, keys: list[tuple[str, str | None, str]]) -> None:
+        """Check spaces serially on one collector, publishing each immediately."""
+        for key in keys:
             if self._stop is not None and self._stop.is_set():
                 break
             machine, target = self._targets[key]
+            kind = "quota" if target.usage_source == "quota" else "filesystem"
             try:
-                reading = collectors[kind](machine, target)
+                reading = (quota_capacity(collect_quota(machine, target)) if kind == "quota"
+                           else collect_storage(machine, target))
             except Exception as exc:
                 reading = {"error": f"Storage check failed: {str(exc)[:400]}"}
             checked = datetime.now(timezone.utc).isoformat()
             with self._lock:
-                if kind == "filesystem":
-                    self._rows[key] = _update_reading(self._rows[key], reading, checked)
-                    saved = deepcopy(self._rows[key])
-                else:
-                    self._rows[key][kind] = _update_reading(self._rows[key][kind], reading, checked)
-                    saved = deepcopy(self._rows[key][kind])
+                self._rows[key] = _update_reading(self._rows[key], reading, checked)
+                saved = deepcopy(self._rows[key])
                 self._revision += 1
             self._cache.put(storage_cache_key(machine, target, kind), kind, saved)
-            self._next_due[(key, kind)] = time.monotonic() + self._interval(target, kind)
+            self._next_due[key] = time.monotonic() + target.refresh_seconds
 
     def run_forever(self, stop: threading.Event) -> None:
-        """Poll on a separate daemon; stopping wakes its idle wait immediately."""
+        """Poll capacity without directory scans; stopping wakes the idle wait."""
         if not self._targets:
             return
         self._stop = stop
-        def loop(lane: str) -> None:
-            while not stop.is_set():
-                try:
-                    self.refresh_due(lane)
-                except Exception as exc:
-                    print(f"Storage {lane} refresh failed: {exc}", file=sys.stderr)
-                stop.wait(1)
-        threading.Thread(target=loop, args=("directory",), name="storage-directories", daemon=True).start()
-        loop("fast")
+        while not stop.is_set():
+            try:
+                self.refresh_due()
+            except Exception as exc:
+                print(f"Storage refresh failed: {exc}", file=sys.stderr)
+            stop.wait(1)

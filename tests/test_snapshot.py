@@ -301,6 +301,7 @@ class SnapshotTests(TimedTestCase):
                 self.assertEqual(part["gpus"]["allocated_to_user"], 5)
                 self.assertEqual(part["gpus"]["schedulable_idle"], 6)
                 self.assertEqual(part["user_nodes"], {"full": 1, "partial": 1})
+                self.assertEqual(part["user_node_states"], {"ALLOCATED": 1, "MIXED": 1})
 
     def test_cpu_only_and_all_gpu_but_partial_cpu_nodes_have_distinct_ownership(self):
         """Owning every GPU alone does not imply owning the whole node."""

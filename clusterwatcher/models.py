@@ -44,7 +44,8 @@ class StorageTarget:
     refresh_seconds: int = 300
     timeout_seconds: int = 10
     name: str | None = None
-    directory_usage: bool | Literal["auto"] = "auto"
+    # Legacy scan fields: directory traversal is disabled for dashboard monitoring.
+    directory_usage: bool | Literal["auto"] = False
     directory_refresh_seconds: int = 43200
     directory_timeout_seconds: int = 3600
     usage_source: Literal["directory", "quota"] = "directory"

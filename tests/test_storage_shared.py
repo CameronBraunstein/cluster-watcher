@@ -46,15 +46,14 @@ class SharedStorageTests(TimedTestCase):
         self.assertEqual(target.collector, 'inf')
         self.assertEqual(target.clusters, ('wks', 'inf'))
         monitor = StorageMonitor(machines); monitor.refresh_due()
-        filesystem.assert_called_once(); directory.assert_called_once()
+        filesystem.assert_called_once(); directory.assert_not_called()
         self.assertEqual(filesystem.call_args.args[0].name, 'inf')
-        self.assertEqual(directory.call_args.args[0].name, 'inf')
         rows = monitor.snapshot()
         self.assertEqual(rows['wks'], rows['inf'])
         self.assertEqual(rows['wks'][0]['collector'], 'inf')
-        rows['wks'][0]['directory']['used_bytes'] = -1
-        self.assertEqual(rows['inf'][0]['directory']['used_bytes'], 123)
-        self.assertEqual(monitor.snapshot()['wks'][0]['directory']['used_bytes'], 123)
+        rows['wks'][0]['used_bytes'] = -1
+        self.assertEqual(rows['inf'][0]['used_bytes'], GOOD['used_bytes'])
+        self.assertEqual(monitor.snapshot()['wks'][0]['used_bytes'], GOOD['used_bytes'])
 
     def test_workstations_can_share_home_without_other_inf_storage(self):
         """Storage lists select each visible cluster independently of membership."""
@@ -131,7 +130,7 @@ path="/shared"
         remote.side_effect = subprocess.TimeoutExpired('ssh', 3602)
         self.assertIn('3600 seconds', collect_directory(machine, target)['error'])
 
-    def test_directories_are_serial_per_collector_but_other_clusters_progress(self):
+    def test_filesystems_are_serial_per_collector_but_other_clusters_progress(self):
         base = self.config(MACHINES + ENTRY)[1]
         first = replace(base.storage[0], path='/first', clusters=(), collector=None)
         second = replace(first, path='/second')
@@ -149,8 +148,8 @@ path="/shared"
                 other_done.set()
             return {'used_bytes': 1, 'error': None}
         monitor = StorageMonitor(machines)
-        with patch('clusterwatcher.storage.collect_directory', side_effect=collect):
-            thread = threading.Thread(target=monitor.refresh_due, args=('directory',)); thread.start()
+        with patch('clusterwatcher.storage.collect_storage', side_effect=collect):
+            thread = threading.Thread(target=monitor.refresh_due); thread.start()
             try:
                 self.assertTrue(entered.wait(1))
                 self.assertTrue(other_done.wait(1))
@@ -162,9 +161,9 @@ path="/shared"
         self.assertTrue(second_started.is_set())
 
     @patch('clusterwatcher.storage.collect_directory', return_value={'used_bytes': 1, 'error': None})
-    def test_twelve_hour_directory_cadence(self, collect):
+    def test_legacy_directory_cadence_never_schedules_scans(self, collect):
         monitor = StorageMonitor(self.config(MACHINES + ENTRY))
-        for now, expected_calls in [(0, 1), (43199, 1), (43200, 2)]:
+        for now, expected_calls in [(0, 0), (43199, 0), (43200, 0)]:
             with patch('clusterwatcher.storage.time.monotonic', return_value=now):
                 monitor.refresh_due('directory')
             self.assertEqual(collect.call_count, expected_calls)
@@ -178,6 +177,6 @@ path="/shared"
         store.storage.refresh_due()
         clusters = {c['name']: c for c in store.snapshot_payload()['clusters']}
         self.assertEqual(clusters['inf']['storage'], clusters['wks']['storage'])
-        self.assertEqual(clusters['wks']['storage'][0]['directory']['used_bytes'], 123)
+        self.assertNotIn('directory', clusters['wks']['storage'][0])
         self.assertEqual(clusters['wks']['storage'][0]['collector'], 'inf')
-        filesystem.assert_called_once(); directory.assert_called_once()
+        filesystem.assert_called_once(); directory.assert_not_called()

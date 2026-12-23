@@ -223,16 +223,16 @@ test('status shows every partition detail compactly without a card disclosure', 
     clusters: [{ name: 'cluster_0', host: 'login-02.example', reachable: true, user_jobs: { running: 3, pending: 1 }, partitions: [partition] }],
   });
 
-  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:14ch">.*?<\/article>/s)[0];
+  const card = html.match(/<article class="card partition-card" data-partition="gpu-h100"[^>]* style="--availability-count-width:9ch">.*?<\/article>/s)[0];
   assert.match(card, /<div class="card-summary-title partition-title"><span class="name">gpu-h100<\/span><span class="cluster-job-track"/);
   assert.match(card, /class="launch-block launch-wait-1"/);
   assert.match(card, /class="launch-block launch-blocked"[^>]*>×<\/span>/);
   assert.equal((card.match(/class="launch-shape"/g) || []).length, 7);
   assert.match(card, /<span class="gpu-model" data-fast-tooltip="NVIDIA H100 NVL" aria-label="NVIDIA H100 NVL">H100<\/span> · <span class="vram-spec" data-fast-tooltip="VRAM: 80 GB" aria-label="VRAM: 80 GB">80 GB<\/span> · 989 TFLOPS\/s · <span class="thread-spec" data-fast-tooltip="CPU threads: 128 threads" aria-label="CPU threads: 128 threads">128 threads<\/span>/);
   assert.doesNotMatch(card, /partition-availability-label/);
-  assert.match(card, /class="availability-count" aria-label="2 out of 8 GPUs free"/);
+  assert.match(card, /class="availability-count" aria-label="8 GPUs"/);
 
-  assert.match(card, /class="availability-count" aria-label="2 out of 7 nodes free"/);
+  assert.match(card, /class="availability-count" aria-label="7 nodes"/);
   assert.doesNotMatch(card, /<details|<summary|data-disclosure-key|wait-chart|wait-figure|<svg/);
   assert.match(html, /\.partition-specs\{[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(html, /\.partition-title\{[^}]*flex-wrap:wrap/);
@@ -245,13 +245,13 @@ test('status shows every partition detail compactly without a card disclosure', 
   assert.match(html, /\.partition-card\{padding:5px;container-type:inline-size\}/);
   assert.match(html, /\.partition-availability \.availability-count,\.fair-share-title\{[^}]*width:min\(var\(--availability-count-width,14ch\),60cqw\)[^}]*white-space:normal;overflow-wrap:anywhere/);
   assert.match(html, /\.availability-count\{font-variant-numeric:tabular-nums;white-space:nowrap\}/);
-  assert.match(card, /aria-label="2 out of 8 GPUs free" title="2\/8 GPUs free">2\/8 GPUs free<\/span>/);
-  assert.match(card, /aria-label="2 out of 7 nodes free" title="2\/7 nodes free">2\/7 nodes free<\/span>/);
+  assert.match(card, /aria-label="8 GPUs" title="8 GPUs">8 GPUs<\/span>/);
+  assert.match(card, /aria-label="7 nodes" title="7 nodes">7 nodes<\/span>/);
   assert.ok(html.indexOf('class="unavailable"') < html.indexOf('class="available"'));
-  assert.match(html, /data-availability="2 idle, 4 allocated, 1 reserved, 1 down\n0 allocated to you"/);
-  assert.match(html, /data-fast-tooltip="2 idle, 4 allocated, 1 reserved, 1 down\n0 allocated to you"/);
-  assert.match(html, /data-availability="2 idle, 3 full, 1 reserved, 1 down\n0 fully allocated to you, 0 partially allocated to you"/);
-  assert.match(html, /data-fast-tooltip="2 idle, 3 full, 1 reserved, 1 down\n0 fully allocated to you, 0 partially allocated to you"/);
+  assert.match(html, /data-availability="2 idle, 4 allocated, 1 reserved, 1 down"/);
+  assert.match(html, /data-fast-tooltip="4 allocated, 1 reserved, 1 down"/);
+  assert.match(html, /data-availability="2 idle, 3 full, 1 reserved, 1 down"/);
+  assert.match(html, /data-fast-tooltip="3 allocated, 1 reserved, 1 down"/);
   assert.match(html, /const FAST_HOVER_DELAY_MS = 100/);
   assert.match(html, /document\.addEventListener\('mouseover'/);
   assert.match(html, /attributeFilter: \['title'\]/);
@@ -402,7 +402,7 @@ test('direct SSH hosts and jobs appear without scheduler capacity or cancellatio
   assert.match(status, /RTX 4090.*24 GB.*165\.2 TFLOPS\/s.*28 threads/);
   assert.match(status, /Direct SSH · fair share not applicable/);
   assert.match(status, /class="direct-unknown" style="width:100%"/);
-  assert.match(status, /\?\/1 GPUs free/);
+  assert.match(status, />1 GPUs<\/span>/);
   assert.doesNotMatch(status, /0\/1 GPUs free/);
   assert.equal((status.match(/class="card partition-card direct-member-card"/g) || []).length, 2);
 
@@ -628,8 +628,8 @@ test('matched fair-share factors have bars above GPU and node availability', () 
   assert.match(html, /\.partition-fair-share\{display:grid;[^}]*align-items:center/);
   assert.match(html, /\.fair-share-bars\{display:grid;min-width:0;gap:4px\}/);
   assert.match(html, /\.fair-share-track\{[^}]*linear-gradient\(90deg,var\(--vscode-editorError-foreground\),var\(--vscode-descriptionForeground\) 50%,var\(--cluster-watcher-green\)\)/);
-  assert.ok(gpuCard.indexOf('>Fairshare</span>') < gpuCard.indexOf('GPUs free'));
-  assert.ok(gpuCard.indexOf('GPUs free') < gpuCard.indexOf('nodes free'));
+  assert.ok(gpuCard.indexOf('>Fairshare</span>') < gpuCard.indexOf(' GPUs</span>'));
+  assert.ok(gpuCard.indexOf(' GPUs</span>') < gpuCard.indexOf(' nodes</span>'));
   assert.doesNotMatch(apuCard, /gpu_a100_bs_default|unscoped/);
   assert.match(apuCard, /class="fair-share-track unavailable"/);
   assert.match(apuCard, /No confirmed association match for this partition/);
@@ -679,9 +679,9 @@ test('large capacity counts retain descriptive labels and full values', () => {
   };
   const html = renderStatus({ clusters: [{ name: 'large-cluster', reachable: true, partitions: [partition] }] });
 
-  assert.match(html, /<article class="card partition-card" data-partition="large"[^>]* style="--availability-count-width:20ch">/);
-  assert.match(html, /aria-label="1234 out of 12345 GPUs free" title="1234\/12345 GPUs free">1234\/12345 GPUs free<\/span>/);
-  assert.match(html, /aria-label="2 out of 7 nodes free" title="2\/7 nodes free">2\/7 nodes free<\/span>/);
+  assert.match(html, /<article class="card partition-card" data-partition="large"[^>]* style="--availability-count-width:10ch">/);
+  assert.match(html, /aria-label="12345 GPUs" title="12345 GPUs">12345 GPUs<\/span>/);
+  assert.match(html, /aria-label="7 nodes" title="7 nodes">7 nodes<\/span>/);
 });
 
 test('Cluster Status shows only the toggle and URL for a running local service', () => {
@@ -1689,7 +1689,7 @@ test('partition cards have scoped job bars and waits above Fairshare and capacit
   assert.doesNotMatch(card, /9 running jobs/);
   assert.ok(card.indexOf('cluster-job-track') < card.indexOf('partition-specs'));
   assert.ok(card.indexOf('class="partition-waits"') < card.indexOf('class="partition-fair-share"'));
-  assert.ok(card.indexOf('class="partition-fair-share"') < card.indexOf('nodes free'));
+  assert.ok(card.indexOf('class="partition-fair-share"') < card.indexOf(' nodes</span>'));
   assert.ok(card.indexOf('class="partition-waits"') < card.indexOf('class="launchability"'));
   assert.match(html, /<\/details><hr class="cluster-service-separator"><div class="service-summary"/);
   const direct = renderStatus({ clusters: [{ name: 'lab', scheduler: 'direct',
@@ -1749,19 +1749,115 @@ test('every My Jobs state groups cards by cluster then partition then newest sub
 
 test('personal GPU and full or shared node allocations split red before green', () => {
   const partition = { name: 'gpu', gpus: { total: 8, allocated: 6, allocated_to_user: 3, schedulable_idle: 2 },
-    node_states: { IDLE: 1, MIXED: 2, ALLOCATED: 1 }, user_nodes: { full: 1, partial: 1 } };
+    node_states: { IDLE: 1, MIXED: 2, ALLOCATED: 1 }, user_nodes: { full: 1, partial: 1 }, user_node_states: { ALLOCATED: 1, MIXED: 1 } };
   const html = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
   const card = html.match(/<article class="card partition-card"[^>]*>.*?<\/article>/s)[0];
-  assert.match(card, /class="unavailable" style="width:37.5%"><\/span><span class="allocated-mine" style="width:37.5%"><\/span><span class="available" style="width:25%"/);
-  assert.match(card, /class="unavailable" style="width:25%"><\/span><span class="allocated-mine" style="width:25%"><\/span><span class="allocated-mine-partial" style="width:25%"><\/span><span class="available" style="width:25%"/);
-  assert.match(card, /3 allocated to you/);
-  assert.match(card, /1 fully allocated to you, 1 partially allocated to you/);
-  assert.match(card, />2\/8 GPUs free</);
-  assert.match(card, />1\/4 nodes free</);
-  assert.match(html, /\.allocated-mine\{background:#2563eb\}/);
-  assert.match(html, /\.allocated-mine-partial\{background:#60a5fa\}/);
+  assert.match(card, /class="unavailable" style="width:37.5%"[^>]*><\/span><span class="allocated-mine" style="width:37.5%"[^>]*><\/span><span class="available" style="width:25%"/);
+  assert.match(card, /class="unavailable" style="width:25%"[^>]*><\/span><span class="allocated-mine" style="width:50%"[^>]*><\/span><span class="available" style="width:25%"/);
+  assert.match(card, /3 GPUs allocated to you/);
+  assert.match(card, /1 partially allocated\n1 fully allocated/);
+  assert.match(card, />8 GPUs</);
+  assert.match(card, />4 nodes</);
+  assert.match(html, /\.allocated-mine\{[^}]*background:#2563eb\}/);
+  assert.doesNotMatch(html, /allocated-mine-partial/);
   partition.gpus.allocated_to_user = 99;
   const raced = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
   assert.match(raced, /class="allocated-mine" style="width:75%"/);
   assert.doesNotMatch(raced, /width:-/);
+});
+
+
+test('capacity segments have isolated hover labels and matching keyboard highlights', () => {
+  const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu',
+    gpus: { total: 8, allocated: 6, allocated_to_user: 3, schedulable_idle: 2 },
+    node_states: { IDLE: 1, MIXED: 2, ALLOCATED: 1 }, user_nodes: { full: 1, partial: 1 }, user_node_states: { ALLOCATED: 1, MIXED: 1 },
+  }] }] });
+  const bars = [...html.matchAll(/<div class="availability"([^>]*)>(.*?)<\/div>/gs)];
+  assert.equal(bars.length, 2);
+  const expected = [
+    ['3 allocated', '3 GPUs allocated to you', '2 idle'],
+    ['1 mixed', '1 partially allocated\n1 fully allocated', '1 node free'],
+  ];
+  bars.forEach(([, attributes, content], index) => {
+    assert.doesNotMatch(attributes, /data-fast-tooltip|title=/);
+    const segments = [...content.matchAll(/<span class="([^"]+)"[^>]*>/g)];
+    assert.deepEqual(segments.map(match => match[1]), ['unavailable', 'allocated-mine', 'available']);
+    assert.deepEqual(segments.map(match => /data-fast-tooltip="([^"]*)"/.exec(match[0])[1]), expected[index]);
+    segments.forEach(match => {
+      assert.match(match[0], /tabindex="0" role="img"/);
+      assert.equal(/aria-label="([^"]*)"/.exec(match[0])[1], /data-fast-tooltip="([^"]*)"/.exec(match[0])[1]);
+    });
+  });
+  assert.match(html, /\.availability>\[data-fast-tooltip\]:hover,\.availability>\[data-fast-tooltip\]:focus-visible\{box-shadow:inset 0 0 0 1px #fff\}/);
+});
+
+test('blue node tooltip omits zero categories and zero-sized segments are absent', () => {
+  for (const [full, partial, label] of [
+    [2, 0, '2 fully allocated'], [0, 2, '2 partially allocated'],
+  ]) {
+    const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu',
+      gpus: { total: 0 }, node_states: { MIXED: 2 }, user_nodes: { full, partial },
+    }] }] });
+    const bars = [...html.matchAll(/<div class="availability"([^>]*)>(.*?)<\/div>/gs)];
+    const nodes = bars[1][2];
+    assert.match(nodes, /class="allocated-mine" style="width:100%"/);
+    assert.equal(/data-fast-tooltip="([^"]*)"/.exec(nodes)[1], label);
+    assert.equal((nodes.match(/<span /g) || []).length, 1);
+    assert.match(bars[0][2], /data-fast-tooltip="No capacity reported"/);
+  }
+  const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu',
+    gpus: { total: 4, schedulable_idle: 4 }, node_states: { IDLE: 1 }, user_nodes: { full: 0, partial: 0 },
+  }] }] });
+  const bars = [...html.matchAll(/<div class="availability"([^>]*)>(.*?)<\/div>/gs)];
+  for (const [, , content] of bars) {
+    assert.doesNotMatch(content, /allocated-mine|class="unavailable"/);
+    assert.match(content, /class="available" style="width:100%"/);
+  }
+});
+
+
+test('red GPU tooltip restores unavailable states and excludes personal allocations and idle GPUs', () => {
+  const nodes = [
+    { state: 'MIXED', gpus: { total: 4, allocated: 3, schedulable_idle: 1 } },
+    ...['RESERVED', 'DOWN', 'DRAINED', 'POWERED_OFF'].map(state => ({ state,
+      gpus: { total: 1, allocated: 0, schedulable_idle: 0 } })),
+  ];
+  const partition = { name: 'gpu', nodes, gpus: { total: 8, allocated: 3,
+    allocated_to_user: 2, schedulable_idle: 1,
+    unavailable_by_state: { RESERVED: 1, DOWN: 1, DRAINED: 1, POWERED_OFF: 1 } } };
+  for (const compact of [false, true]) {
+    const source = { ...partition, nodes: compact ? undefined : nodes };
+    const html = renderStatus({ clusters: [{ name: 'inf', partitions: [source] }] });
+    const content = [...html.matchAll(/<div class="availability"[^>]*>(.*?)<\/div>/gs)][0][1];
+    const tips = [...content.matchAll(/data-fast-tooltip="([^"]*)"/g)].map(match => match[1]);
+    assert.deepEqual(tips, [
+      '1 allocated, 1 reserved, 1 drained, 1 down, 1 powered off', '2 GPUs allocated to you', '1 idle',
+    ]);
+    assert.doesNotMatch(tips[0], /idle|to you|0 allocated/);
+    assert.match(html, />8 GPUs</);
+    source.gpus = { ...source.gpus, allocated_to_user: 3 };
+    assert.equal(gpuAvailabilityTitle(source, true), '1 reserved, 1 drained, 1 down, 1 powered off');
+  }
+});
+
+
+test('red node breakdown excludes personal and idle nodes and omits zero counts', () => {
+  const partition = { name: 'gpu', node_states: { MIXED: 3, ALLOCATED: 2, IDLE: 1,
+    RESERVED: 1, DOWN: 1, DRAINED: 0 }, user_nodes: { full: 2, partial: 1 },
+    user_node_states: { MIXED: 1, ALLOCATED: 2 }, gpus: { total: 0 } };
+  const html = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
+  const nodes = [...html.matchAll(/<div class="availability"[^>]*>(.*?)<\/div>/gs)][1][1];
+  const red = /class="unavailable"[^>]*data-fast-tooltip="([^"]*)"/.exec(nodes)[1];
+  assert.equal(red, '2 mixed, 1 reserved, 1 down');
+  assert.doesNotMatch(red, /0 |idle|allocated|drained/);
+  assert.match(html, /aria-label="8 nodes" title="8 nodes">8 nodes<\/span>/);
+  const full = { ...partition, user_node_states: undefined, nodes: [
+    ...Array.from({ length: 3 }, (_, i) => ({ state: 'MIXED', user_usage: { node: i === 0 ? 'partial' : null } })),
+    ...Array.from({ length: 2 }, () => ({ state: 'ALLOCATED', user_usage: { node: 'full' } })),
+    ...['IDLE', 'RESERVED', 'DOWN'].map(state => ({ state, user_usage: { node: null } })),
+  ] };
+  assert.equal(availabilityTitle(full, true), red);
+  assert.equal(availabilityTitle({ node_states: { IDLE: 2, DOWN: 0 }, available: false }, true), '2 partition unavailable');
+  assert.equal(availabilityTitle({ reported_nodes: 3 }, true), '3 unknown');
+  assert.equal(availabilityTitle({ node_states: { MIXED: 4 }, user_nodes: { partial: 2 } }, true), '2 unknown');
 });

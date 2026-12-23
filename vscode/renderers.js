@@ -367,10 +367,11 @@ function document(title, body, freshness = {}) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--cluster-watcher-green:#16a34a}
 ${STORAGE_CSS}
-body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}.view-freshness{margin:0 0 7px;color:var(--vscode-descriptionForeground);font-size:.72em;white-space:nowrap}.meta,.muted{color:var(--vscode-descriptionForeground);font-size:.82em}.meta{margin:5px 0 9px}.job-group{margin:9px 0}.cluster-group{margin:4px 0}.job-group>summary,.cluster-group>summary{cursor:pointer;font-weight:600;font-size:11px;text-transform:none}.cluster-group>summary{margin-bottom:3px;min-width:0;position:relative;padding-left:18px;list-style:none}.cluster-group>summary::-webkit-details-marker{display:none}.cluster-disclosure{position:absolute;left:0;top:0;display:grid;place-items:center;width:14px;height:14px;pointer-events:none}.cluster-disclosure::before{content:"";width:8px;height:8px;clip-path:polygon(0 0,100% 50%,0 100%);background:currentColor}.cluster-group[open]>summary>.cluster-disclosure::before{transform:rotate(90deg)}.cluster-summary{box-sizing:border-box;display:inline-flex;flex-direction:column;gap:2px;width:100%;min-width:0;vertical-align:top}.cluster-summary-main{display:flex;align-items:center;gap:7px;min-width:0}.cluster-summary-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cluster-job-track{display:flex;flex:1 1 70px;max-width:140px;min-width:40px;height:6px;margin-left:auto;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent);cursor:help}.cluster-job-running,.cluster-job-pending{display:block;height:100%}.cluster-job-running{background:#2563eb}.cluster-job-pending{background:var(--vscode-editorError-foreground)}.card{border:1px solid var(--vscode-panel-border);border-radius:0;margin:3px 0;background:var(--vscode-sideBar-background);min-width:0}.card>summary{position:relative;padding:4px 5px;cursor:pointer;list-style:none;min-width:0}.card>summary::-webkit-details-marker{display:none}.card[open]>summary{border-bottom:1px solid var(--vscode-panel-border)}.card-summary-title{position:relative;display:flex;min-width:0}.card-summary-progress{display:flex;align-items:center;gap:5px;min-width:0}.card-summary-progress>*{flex:1 1 auto;min-width:0}.job-progress{display:flex;flex-wrap:nowrap;align-items:center;column-gap:4px;min-width:0;max-width:100%}.job-progress>.progress{flex:1 1 auto;min-width:20px}.progress-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72em}.progress-label:empty{display:none}.card-body{padding:0 8px 8px;min-width:0;container-type:inline-size}.card[open]>.card-body{padding-top:7px}@keyframes card-layout-flash{0%{border-color:var(--vscode-focusBorder);box-shadow:0 0 0 1px var(--vscode-focusBorder)}100%{border-color:var(--vscode-panel-border);box-shadow:none}}.card.layout-flash{animation:card-layout-flash .9s ease-out both}.row{display:flex;justify-content:space-between;gap:8px}.name{font-weight:600;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.badge{font-size:.72em;padding:1px 5px;border-radius:8px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.job-id{background:#4d4d4d;color:#fff;font-family:var(--vscode-editor-font-family);white-space:nowrap;cursor:copy;border-radius:0}.card-meta{min-width:0;white-space:normal;overflow-wrap:anywhere}.job-id:hover{outline:1px solid var(--vscode-focusBorder)}.job-id.copied{background:var(--cluster-watcher-green)}.job-id.ending{background:var(--vscode-editorError-foreground)}.dep-link{color:var(--vscode-textLink-foreground);text-decoration:none;font-family:var(--vscode-editor-font-family)}.dep-link:hover{text-decoration:underline}.card.flash{animation:card-layout-flash .9s ease-out both}.button.danger{background:var(--vscode-inputValidation-errorBackground,var(--vscode-editorError-foreground));color:var(--vscode-button-foreground)}.progress,.availability{height:6px;border-radius:4px;overflow:hidden}.progress{display:block;margin:6px 0 3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.progress-fill,.available,.unavailable{display:block;height:100%}.progress-fill.running{background:#2563eb}.progress-fill.failed,.progress-fill.cancelled{background:#60a5fa}.pending,.unavailable{background:var(--vscode-editorError-foreground)}.completed{background:var(--cluster-watcher-green)}.other{background:var(--vscode-descriptionForeground)}.availability-cell{display:flex;align-items:center;gap:2px;white-space:nowrap}.availability-cell>.availability{display:flex;flex:0 0 34px;margin:0;cursor:help}.availability-count{font-variant-numeric:tabular-nums;white-space:nowrap}.available{background:var(--cluster-watcher-green)}.allocated-mine,.allocated-mine-partial{display:block;height:100%}.allocated-mine{background:#2563eb}.allocated-mine-partial{background:#60a5fa}.times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px;margin-top:6px;font-size:.72em;min-width:0}.times dt{color:var(--vscode-descriptionForeground);white-space:nowrap}.times dd{margin:0;min-width:0;white-space:normal;text-align:right}.times dd.dependency-value{overflow-wrap:anywhere}.actions{display:flex;flex-wrap:nowrap;align-items:stretch;gap:clamp(1px,calc(4cqi - 4px),6px);margin-top:8px;margin-inline:clamp(-6px,calc(20cqi - 24px),0px);min-width:0}.actions>.hold-job{margin-left:auto}.actions>.end-job{margin-left:auto}.actions>.hold-job+.end-job{margin-left:0}.actions>.compact-action{box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;padding:clamp(2px,1.5cqi,4px) clamp(0px,calc(3cqi - 3px),5px);font-size:clamp(8px,calc(6px + 2cqi),10px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.action-icon{display:block;width:11px;height:11px}.button{display:inline-block;padding:4px 7px;background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);text-decoration:none;border-radius:2px}.button.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff)}.error{color:var(--vscode-errorForeground);white-space:pre-wrap}.aggregate{opacity:.78}.welcome p{margin:8px 0}.command-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:.85em}.welcome-detail{margin-top:12px}.welcome-detail>summary{cursor:pointer}
+body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}.view-freshness{margin:0 0 7px;color:var(--vscode-descriptionForeground);font-size:.72em;white-space:nowrap}.meta,.muted{color:var(--vscode-descriptionForeground);font-size:.82em}.meta{margin:5px 0 9px}.job-group{margin:9px 0}.cluster-group{margin:4px 0}.job-group>summary,.cluster-group>summary{cursor:pointer;font-weight:600;font-size:11px;text-transform:none}.cluster-group>summary{margin-bottom:3px;min-width:0;position:relative;padding-left:18px;list-style:none}.cluster-group>summary::-webkit-details-marker{display:none}.cluster-disclosure{position:absolute;left:0;top:0;display:grid;place-items:center;width:14px;height:14px;pointer-events:none}.cluster-disclosure::before{content:"";width:8px;height:8px;clip-path:polygon(0 0,100% 50%,0 100%);background:currentColor}.cluster-group[open]>summary>.cluster-disclosure::before{transform:rotate(90deg)}.cluster-summary{box-sizing:border-box;display:inline-flex;flex-direction:column;gap:2px;width:100%;min-width:0;vertical-align:top}.cluster-summary-main{display:flex;align-items:center;gap:7px;min-width:0}.cluster-summary-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cluster-job-track{display:flex;flex:1 1 70px;max-width:140px;min-width:40px;height:6px;margin-left:auto;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent);cursor:help}.cluster-job-running,.cluster-job-pending{display:block;height:100%}.cluster-job-running{background:#2563eb}.cluster-job-pending{background:var(--vscode-editorError-foreground)}.card{border:1px solid var(--vscode-panel-border);border-radius:0;margin:3px 0;background:var(--vscode-sideBar-background);min-width:0}.card>summary{position:relative;padding:4px 5px;cursor:pointer;list-style:none;min-width:0}.card>summary::-webkit-details-marker{display:none}.card[open]>summary{border-bottom:1px solid var(--vscode-panel-border)}.card-summary-title{position:relative;display:flex;min-width:0}.card-summary-progress{display:flex;align-items:center;gap:5px;min-width:0}.card-summary-progress>*{flex:1 1 auto;min-width:0}.job-progress{display:flex;flex-wrap:nowrap;align-items:center;column-gap:4px;min-width:0;max-width:100%}.job-progress>.progress{flex:1 1 auto;min-width:20px}.progress-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72em}.progress-label:empty{display:none}.card-body{padding:0 8px 8px;min-width:0;container-type:inline-size}.card[open]>.card-body{padding-top:7px}@keyframes card-layout-flash{0%{border-color:var(--vscode-focusBorder);box-shadow:0 0 0 1px var(--vscode-focusBorder)}100%{border-color:var(--vscode-panel-border);box-shadow:none}}.card.layout-flash{animation:card-layout-flash .9s ease-out both}.row{display:flex;justify-content:space-between;gap:8px}.name{font-weight:600;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.badge{font-size:.72em;padding:1px 5px;border-radius:8px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.job-id{background:#4d4d4d;color:#fff;font-family:var(--vscode-editor-font-family);white-space:nowrap;cursor:copy;border-radius:0}.card-meta{min-width:0;white-space:normal;overflow-wrap:anywhere}.job-id:hover{outline:1px solid var(--vscode-focusBorder)}.job-id.copied{background:var(--cluster-watcher-green)}.job-id.ending{background:var(--vscode-editorError-foreground)}.dep-link{color:var(--vscode-textLink-foreground);text-decoration:none;font-family:var(--vscode-editor-font-family)}.dep-link:hover{text-decoration:underline}.card.flash{animation:card-layout-flash .9s ease-out both}.button.danger{background:var(--vscode-inputValidation-errorBackground,var(--vscode-editorError-foreground));color:var(--vscode-button-foreground)}.progress,.availability{height:6px;border-radius:4px;overflow:hidden}.progress{display:block;margin:6px 0 3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.progress-fill,.available,.unavailable{display:block;height:100%}.progress-fill.running{background:#2563eb}.progress-fill.failed,.progress-fill.cancelled{background:#60a5fa}.pending,.unavailable{background:var(--vscode-editorError-foreground)}.completed{background:var(--cluster-watcher-green)}.other{background:var(--vscode-descriptionForeground)}.availability-cell{display:flex;align-items:center;gap:2px;white-space:nowrap}.availability-cell>.availability{display:flex;flex:0 0 34px;margin:0;cursor:help}.availability-count{font-variant-numeric:tabular-nums;white-space:nowrap}.available{background:var(--cluster-watcher-green)}.allocated-mine{display:block;height:100%;background:#2563eb}.times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px;margin-top:6px;font-size:.72em;min-width:0}.times dt{color:var(--vscode-descriptionForeground);white-space:nowrap}.times dd{margin:0;min-width:0;white-space:normal;text-align:right}.times dd.dependency-value{overflow-wrap:anywhere}.actions{display:flex;flex-wrap:nowrap;align-items:stretch;gap:clamp(1px,calc(4cqi - 4px),6px);margin-top:8px;margin-inline:clamp(-6px,calc(20cqi - 24px),0px);min-width:0}.actions>.hold-job{margin-left:auto}.actions>.end-job{margin-left:auto}.actions>.hold-job+.end-job{margin-left:0}.actions>.compact-action{box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;padding:clamp(2px,1.5cqi,4px) clamp(0px,calc(3cqi - 3px),5px);font-size:clamp(8px,calc(6px + 2cqi),10px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.action-icon{display:block;width:11px;height:11px}.button{display:inline-block;padding:4px 7px;background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);text-decoration:none;border-radius:2px}.button.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff)}.error{color:var(--vscode-errorForeground);white-space:pre-wrap}.aggregate{opacity:.78}.welcome p{margin:8px 0}.command-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:.85em}.welcome-detail{margin-top:12px}.welcome-detail>summary{cursor:pointer}
 .card-summary-progress>.summary-archive-action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:2px 3px;line-height:1.4}
 .cluster-job-running{background:#2563eb}.cluster-job-pending{background:#dc2626}.cluster-job-depending{display:block;height:100%;background:#6b1026}.cluster-job-held{display:block;height:100%;background:#eab308}.cluster-job-failed-dependency{display:block;height:100%;background:#c4c4c4}
 .cluster-job-track>button{appearance:none;box-sizing:border-box;display:block;align-self:stretch;flex:0 1 auto;height:auto;min-height:0;min-width:5px;margin:0;padding:0;border:0;border-radius:0;line-height:0;cursor:pointer}.cluster-job-track>button:hover,.cluster-job-track>button:focus-visible{box-shadow:inset 0 0 0 1px #fff}
+.availability>[data-fast-tooltip]{box-sizing:border-box;flex:0 1 auto;min-width:5px;cursor:help;outline:none}.availability>[data-fast-tooltip]:hover,.availability>[data-fast-tooltip]:focus-visible{box-shadow:inset 0 0 0 1px #fff}
 .job-card-grid,.partition-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));align-items:start;column-gap:6px;row-gap:4px}.job-card-grid>.card,.partition-card-grid>.card{margin:0}
 .job-group>.job-card-grid{margin-top:6px}
 .job-partition-link,.job-cluster-link{border:0;padding:0;background:none;color:var(--vscode-textLink-foreground);font:inherit;cursor:pointer}.job-partition-link:hover,.job-cluster-link:hover{text-decoration:underline}.job-gpu-count{cursor:help}
@@ -1015,8 +1016,8 @@ function availabilityStateLabel(state) {
   return value.replace(/[+_]+/g, ' ');
 }
 
-/** Build a node-availability tooltip, omitting categories with no nodes. */
-function availabilityTitle(partition) {
+/** Describe node states, excluding idle and personal allocations for red-only hover. */
+function availabilityTitle(partition, redOnly = false) {
   const categories = new Map();
   let states = Object.entries(partition.node_states || {});
   if (!states.length && Array.isArray(partition.nodes)) {
@@ -1027,13 +1028,32 @@ function availabilityTitle(partition) {
     }
     states = [...counts.entries()];
   }
+  let ownedStates = partition.user_node_states;
+  if (redOnly && !ownedStates && partition.nodes?.length && partition.nodes.every((node) => node.user_usage != null)) {
+    ownedStates = {};
+    for (const node of partition.nodes) {
+      if (node.user_usage?.node) ownedStates[node.state] = (ownedStates[node.state] || 0) + 1;
+    }
+  }
+  if (redOnly && !ownedStates && (partition.user_nodes?.full || partition.user_nodes?.partial)) {
+    // Older compact snapshots cannot attribute your nodes to particular states.
+    const { total, idle } = nodeAvailabilityCounts(partition);
+    const count = Math.max(0, total - idle - (Number(partition.user_nodes?.full) || 0) - (Number(partition.user_nodes?.partial) || 0));
+    return count ? `${count} unknown` : 'Node state details unavailable';
+  }
+  if (!states.length && Number(partition.reported_nodes) > 0) states = [['unknown', partition.reported_nodes]];
   for (const [state, rawCount] of states) {
-    const count = Number(rawCount) || 0;
+    const count = Math.max(0, (Number(rawCount) || 0) - (redOnly ? Number(ownedStates?.[state]) || 0 : 0));
     if (!count) continue;
-    const label = availabilityStateLabel(state);
+    let label = availabilityStateLabel(state);
+    if (redOnly && label === 'idle') {
+      if (partition.available !== false) continue;
+      label = 'partition unavailable';
+    }
+    if (redOnly && label === 'full') label = 'allocated';
     categories.set(label, (categories.get(label) || 0) + count);
   }
-  const order = ['idle', 'mixed', 'full', 'reserved', 'drained', 'down', 'maintenance', 'rebooting', 'powered off'];
+  const order = ['idle', 'mixed', 'full', 'allocated', 'reserved', 'drained', 'down', 'maintenance', 'rebooting', 'powered off', 'partition unavailable', 'unknown'];
   const entries = [...categories.entries()].sort(([left], [right]) => {
     const leftIndex = order.indexOf(left), rightIndex = order.indexOf(right);
     return (leftIndex < 0 ? order.length : leftIndex) - (rightIndex < 0 ? order.length : rightIndex) || left.localeCompare(right);
@@ -1049,13 +1069,13 @@ function addAvailabilityCount(categories, label, rawCount) {
 }
 
 /**
- * Describe the red/green GPU bar in GPU units rather than node units.
+ * Describe GPU state counts, optionally restricted to the red segment.
  *
  * Schedulable idle GPUs remain ``idle``. Allocated GPUs are counted
  * independently, while idle GPUs made unavailable by a restrictive node
  * state retain that state (reserved, drained, down, and so on).
  */
-function gpuAvailabilityTitle(partition) {
+function gpuAvailabilityTitle(partition, redOnly = false) {
   const categories = new Map();
   const nodes = Array.isArray(partition.nodes) ? partition.nodes : [];
   if (nodes.length) {
@@ -1087,6 +1107,14 @@ function gpuAvailabilityTitle(partition) {
     }
     const classified = unavailableByState.reduce((sum, [, count]) => sum + Math.max(0, Number(count) || 0), 0);
     addAvailabilityCount(categories, 'unavailable', Math.max(0, total - idle - allocated - classified));
+  }
+  if (redOnly) {
+    // Personal allocations belong to the blue segment; idle belongs to green.
+    categories.delete('idle');
+    const mine = Math.max(0, Number(partition.gpus?.allocated_to_user) || 0);
+    const others = Math.max(0, (categories.get('allocated') || 0) - mine);
+    categories.delete('allocated');
+    addAvailabilityCount(categories, 'allocated', others);
   }
   const order = ['idle', 'allocated', 'reserved', 'drained', 'down', 'maintenance', 'rebooting', 'powered off', 'unavailable'];
   const entries = [...categories.entries()].sort(([left], [right]) => {
@@ -1129,22 +1157,27 @@ function partitionSpecs(partition, profile) {
   return `<span class="gpu-model" data-fast-tooltip="${escapeHtml(fullGpuName)}" aria-label="${escapeHtml(fullGpuName)}">${escapeHtml(compactGpuName(fullGpuName))}</span> · ${vram} · ${tflops} TFLOPS/s · ${thread}`;
 }
 
-/** Render red unavailable, blue personal allocations, then green free capacity. */
-function availabilityBar(idle, total, title, kind, owned = 0, partial = 0) {
+/** Render red/blue/green capacity with independent hover and keyboard targets. */
+function availabilityBar(idle, total, title, kind, owned = 0, partial = 0, redTitle = '') {
   const free = Math.max(0, Math.min(total, Number(idle) || 0));
   const unavailable = Math.max(0, total - free);
   const mine = Math.max(0, Math.min(unavailable, Number(owned) || 0));
   const shared = Math.max(0, Math.min(unavailable - mine, Number(partial) || 0));
-  const percent = (count) => total > 0 ? count / total * 100 : 0;
+  const others = unavailable - mine - shared;
+  const units = (count) => count === 1 ? (kind === 'nodes' ? 'node' : 'GPU') : kind;
   const ownership = kind === 'nodes'
-    ? `${mine} fully allocated to you, ${shared} partially allocated to you`
-    : `${mine} allocated to you`;
-  const availability = escapeHtml(`${title}\n${ownership}`);
-  const segments = `<span class="unavailable" style="width:${total ? percent(unavailable - mine - shared) : 100}%"></span>`
-    + (mine ? `<span class="allocated-mine" style="width:${percent(mine)}%"></span>` : '')
-    + (shared ? `<span class="allocated-mine-partial" style="width:${percent(shared)}%"></span>` : '')
-    + `<span class="available" style="width:${percent(free)}%"></span>`;
-  return `<div class="availability-cell"><div class="availability" data-availability="${availability}" data-fast-tooltip="${availability}" aria-label="${availability}">${segments}</div><span class="availability-count" aria-label="${idle} out of ${total} ${kind} free" title="${idle}/${total} ${kind} free">${idle}/${total} ${kind} free</span></div>`;
+    ? [shared ? `${shared} partially allocated` : '',
+      mine ? `${mine} fully allocated` : ''].filter(Boolean).join('\n')
+    : `${mine} ${units(mine)} allocated to you`;
+  const segment = (css, count, text) => count > 0
+    ? `<span class="${css}" style="width:${count / total * 100}%" tabindex="0" role="img" aria-label="${escapeHtml(text)}" data-fast-tooltip="${escapeHtml(text)}"></span>` : '';
+  const segments = total > 0
+    ? segment('unavailable', others, redTitle || `${others} ${units(others)} allocated to others or unavailable`)
+      + segment('allocated-mine', mine + shared, ownership)
+      + segment('available', free, kind === 'GPUs' ? `${free} idle` : `${free} ${units(free)} free`)
+    : '<span class="direct-unknown" style="width:100%" tabindex="0" role="img" aria-label="No capacity reported" data-fast-tooltip="No capacity reported"></span>';
+  const availability = escapeHtml(title);
+  return `<div class="availability-cell"><div class="availability" role="group" data-availability="${availability}" aria-label="${availability}">${segments}</div><span class="availability-count" aria-label="${total} ${kind}" title="${total} ${kind}">${total} ${kind}</span></div>`;
 }
 
 /**
@@ -1159,9 +1192,9 @@ function partitionCard(partition, pending, asOf, thresholds, shareError = null, 
   const gpuTotal = Math.max(0, Number(partition.gpus?.total) || 0);
   const idleGpus = Math.min(gpuTotal, Math.max(0, Number(partition.gpus?.schedulable_idle) || 0));
   const nodeCounts = nodeAvailabilityCounts(partition);
-  const countWidth = Math.max(`${idleGpus}/${gpuTotal} GPUs free`.length, `${nodeCounts.idle}/${nodeCounts.total} nodes free`.length);
+  const countWidth = Math.max('Fairshare'.length, `${gpuTotal} GPUs`.length, `${nodeCounts.total} nodes`.length);
   const priority = scheduler === 'condor' ? condorPoolShare(condorPriority) : partitionFairShare(partition.fair_share, shareError);
-  return `<article class="card partition-card${partition.aggregate ? ' aggregate' : ''}" data-partition="${escapeHtml(partition.name)}" tabindex="0" aria-label="${escapeHtml(name)} partition" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${clusterJobRatio(partition.user_jobs, cluster, partition.user_gpu_hours, partition.name)}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${launchability ? `<div class="partition-waits">${launchability}</div>` : ''}${priority}<div class="partition-availability">${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition), 'GPUs', partition.gpus?.allocated_to_user)}</div><div class="partition-availability">${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition), 'nodes', partition.user_nodes?.full, partition.user_nodes?.partial)}</div></article>`;
+  return `<article class="card partition-card${partition.aggregate ? ' aggregate' : ''}" data-partition="${escapeHtml(partition.name)}" tabindex="0" aria-label="${escapeHtml(name)} partition" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${clusterJobRatio(partition.user_jobs, cluster, partition.user_gpu_hours, partition.name)}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${launchability ? `<div class="partition-waits">${launchability}</div>` : ''}${priority}<div class="partition-availability">${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition), 'GPUs', partition.gpus?.allocated_to_user, 0, gpuAvailabilityTitle(partition, true))}</div><div class="partition-availability">${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition), 'nodes', partition.user_nodes?.full, partition.user_nodes?.partial, availabilityTitle(partition, true))}</div></article>`;
 }
 
 /** Render a neutral capacity bar when direct SSH cannot measure free resources. */
@@ -1169,7 +1202,7 @@ function unknownAvailabilityBar(kind, total) {
   const count = total == null ? '?' : Math.max(0, Number(total) || 0);
   const label = `Free ${kind} unknown; ${count} declared. Direct SSH does not reserve resources.`;
   const escaped = escapeHtml(label);
-  return `<div class="availability-cell"><div class="availability" data-fast-tooltip="${escaped}" aria-label="${escaped}"><span class="direct-unknown" style="width:100%"></span></div><span class="availability-count" aria-label="${escaped}">?/${count} ${kind} free</span></div>`;
+  return `<div class="availability-cell"><div class="availability" role="group" aria-label="${escaped}"><span class="direct-unknown" style="width:100%" tabindex="0" role="img" aria-label="${escaped}" data-fast-tooltip="${escaped}"></span></div><span class="availability-count" aria-label="${escaped}">${count} ${kind}</span></div>`;
 }
 
 /** Show one direct SSH host with partition-card structure but unknown capacity. */
@@ -1185,7 +1218,7 @@ function directMemberCard(member, cluster = '') {
   if (profile.vram_gb != null) specs.push(`<span class="vram-spec" data-fast-tooltip="VRAM: ${escapeHtml(profile.vram_gb)} GB">${escapeHtml(profile.vram_gb)} GB</span>`);
   if (profile.fp16_bf16_tensor_tflops != null) specs.push(`${escapeHtml(profile.fp16_bf16_tensor_tflops)} TFLOPS/s`);
   if (hardware.cpu_threads != null) specs.push(`<span class="thread-spec" data-fast-tooltip="CPU threads: ${escapeHtml(hardware.cpu_threads)}">${escapeHtml(Number(hardware.cpu_threads).toLocaleString())} threads</span>`);
-  return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" tabindex="0" aria-label="${escapeHtml(name)} host" style="--availability-count-width:14ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${clusterJobRatio(member.user_jobs || { running: member.running }, cluster, member.user_gpu_hours, name)}</div><div class="muted partition-specs">${specs.join(' · ')}</div><div class="muted partition-specs">Direct SSH · fair share not applicable</div><div class="partition-availability">${unknownAvailabilityBar('GPUs', hardware.gpu_count)}</div><div class="partition-availability">${unknownAvailabilityBar('nodes', 1)}</div></article>`;
+  return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" tabindex="0" aria-label="${escapeHtml(name)} host" style="--availability-count-width:9ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${clusterJobRatio(member.user_jobs || { running: member.running }, cluster, member.user_gpu_hours, name)}</div><div class="muted partition-specs">${specs.join(' · ')}</div><div class="muted partition-specs">Direct SSH · fair share not applicable</div><div class="partition-availability">${unknownAvailabilityBar('GPUs', hardware.gpu_count)}</div><div class="partition-availability">${unknownAvailabilityBar('nodes', 1)}</div></article>`;
 }
 
 /** Show HTCondor's negotiator share without presenting it as a Slurm factor. */

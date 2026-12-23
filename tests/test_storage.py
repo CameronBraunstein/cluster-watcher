@@ -31,7 +31,7 @@ class StorageTests(TimedTestCase):
 
     def test_config_loads_defaults_and_hides_hidden_cluster_storage(self):
         entry = '[[storage]]\ncluster="inf"\npath="/scratch/user/alice"\n'
-        self.assertEqual(self.config(entry)[0].storage, (replace(TARGET, directory_usage="auto"),))
+        self.assertEqual(self.config(entry)[0].storage, (TARGET,))
         machines = self.config('[[machine]]\nname="hidden"\nhost="h"\nusername="u"\nhidden=true\n'
                                '[[storage]]\ncluster="hidden"\npath="/x"\n')
         self.assertEqual(len(machines), 1)
@@ -223,7 +223,7 @@ class StorageTests(TimedTestCase):
         self.assertEqual(target.directory_refresh_seconds, 43200)
         self.assertEqual(target.directory_timeout_seconds, 3600)
         self.assertNotIn('directory', StorageMonitor([MACHINE]).snapshot()['inf'][0])
-        self.assertEqual(StorageMonitor([replace(MACHINE, storage=(target,))]).snapshot()['inf'][0]['directory']['status'], 'loading')
+        self.assertNotIn('directory', StorageMonitor([replace(MACHINE, storage=(target,))]).snapshot()['inf'][0])
 
     def test_directory_parser_accepts_only_one_complete_reading(self):
         self.assertEqual(parse_directory('42\t/scratch/a b\n'), {'used_bytes': 42 * 1024})
@@ -256,56 +256,39 @@ class StorageTests(TimedTestCase):
 
     @patch('clusterwatcher.storage.collect_directory')
     @patch('clusterwatcher.storage.collect_storage', return_value={**parse_filesystem(DF), 'error': None})
-    def test_directory_cache_cadence_failure_recovery_and_etags(self, filesystem, directory):
-        directory.side_effect = [{'used_bytes': 1024, 'error': None}, {'error': 'Timed out'}, {'used_bytes': 2048, 'error': None}]
+    def test_legacy_directory_setting_never_enters_api_or_runs_scans(self, filesystem, directory):
+        """Explicit legacy scan settings cannot start expensive work."""
         machine = replace(MACHINE, storage=(replace(TARGET, directory_usage=True),))
         store = StatusStore([machine], 10, True, 15)
         store._statuses = [ClusterStatus('inf', 'login.example', 'alice', partitions=[])]
-        def refresh(now):
+        before = store.json_document('snapshot')[1]
+        for now in [0, 300, 43200]:
             with patch('clusterwatcher.storage.time.monotonic', return_value=now):
                 store.storage.refresh_due()
-            return store.storage.snapshot()['inf'][0]
-        before = store.json_document('snapshot')[1]
-        first = refresh(0)
         self.assertNotEqual(before, store.json_document('snapshot')[1])
-        self.assertEqual(first['directory']['used_bytes'], 1024)
-        refresh(300)
-        self.assertEqual(directory.call_count, 1)
-        self.assertEqual(filesystem.call_count, 2)
-        stale = refresh(43200)
-        self.assertEqual(stale['status'], 'ok')
-        self.assertTrue(stale['directory']['stale'])
-        self.assertEqual(stale['directory']['used_bytes'], 1024)
-        self.assertEqual(stale['directory']['updated_at'], first['directory']['updated_at'])
-        recovered = refresh(86400)
-        self.assertFalse(recovered['directory']['stale'])
-        self.assertEqual(recovered['directory']['used_bytes'], 2048)
-        self.assertEqual(store.snapshot_payload()['clusters'][0]['storage'][0]['directory'], recovered['directory'])
+        row = store.snapshot_payload()['clusters'][0]['storage'][0]
+        self.assertEqual(row['status'], 'ok')
+        self.assertNotIn('directory', row)
+        self.assertNotIn('quota', row)
+        self.assertEqual(filesystem.call_count, 3)
+        directory.assert_not_called()
 
-    def test_slow_directory_scan_does_not_delay_filesystem_reading(self):
-        entered, release = threading.Event(), threading.Event()
-        monitor = StorageMonitor([replace(MACHINE, storage=(replace(TARGET, directory_usage=True),))])
-        def scan(*_):
-            entered.set(); release.wait(2)
-            return {'used_bytes': 1024, 'error': None}
-        with patch('clusterwatcher.storage.collect_directory', side_effect=scan), patch('clusterwatcher.storage.collect_storage', return_value={**parse_filesystem(DF), 'error': None}):
-            thread = threading.Thread(target=monitor.refresh_due); thread.start()
-            try:
-                self.assertTrue(entered.wait(1))
-                for _ in range(100):
-                    row = monitor.snapshot()['inf'][0]
-                    if row['status'] == 'ok': break
-                    threading.Event().wait(.005)
-                self.assertEqual(row['status'], 'ok')
-                self.assertEqual(row['directory']['status'], 'loading')
-            finally:
-                release.set(); thread.join(2)
-            self.assertFalse(thread.is_alive())
+    def test_refresh_issues_only_df_even_with_forced_legacy_scans(self):
+        """Exercise the real collector and inspect its one remote command."""
+        for mode in [True, False, 'auto']:
+            monitor = StorageMonitor([replace(MACHINE, storage=(replace(TARGET, directory_usage=mode),))])
+            with patch('clusterwatcher.storage.run_remote', return_value=DF) as remote:
+                monitor.refresh_due()
+            remote.assert_called_once()
+            command = remote.call_args.args[2]
+            self.assertIn('df -Pk', command)
+            self.assertNotRegex(command, r'\b(du|mountpoint|quota)\b')
+            self.assertEqual(monitor.snapshot()['inf'][0]['status'], 'ok')
 
-    def test_auto_directory_config_is_default_and_accepts_explicit_modes(self):
+    def test_directory_checks_default_off_and_legacy_modes_still_parse(self):
         entry = '[[storage]]\ncluster="inf"\npath="/scratch"\n'
-        self.assertEqual(self.config(entry)[0].storage[0].directory_usage, 'auto')
-        self.assertEqual(StorageTarget('/scratch').directory_usage, 'auto')
+        self.assertEqual(self.config(entry)[0].storage[0].directory_usage, False)
+        self.assertEqual(StorageTarget('/scratch').directory_usage, False)
         for value in ['auto', True, False]:
             target = self.config(entry + 'directory_usage=' + json.dumps(value))[0].storage[0]
             self.assertEqual(target.directory_usage, value)
@@ -357,23 +340,13 @@ class StorageTests(TimedTestCase):
             self.assertFalse(marker.exists())
 
     @patch('clusterwatcher.storage.collect_directory')
-    @patch('clusterwatcher.storage.collect_storage', return_value={**parse_filesystem(DF), 'error': None})
-    def test_auto_rechecks_mount_roots_and_clears_obsolete_directory_values(self, filesystem, directory):
-        directory.side_effect = [{'status': 'skipped', 'reason': 'mount_root', 'error': None},
-                                 {'used_bytes': 1024, 'error': None},
-                                 {'status': 'skipped', 'reason': 'mount_root', 'error': None}]
+    def test_retired_directory_lane_is_a_noop(self, directory):
+        """Old lane callers cannot trigger scans or change cached data."""
         monitor = StorageMonitor([replace(MACHINE, storage=(replace(TARGET, directory_usage='auto'),))])
-        rows = []
-        for now in [0, 43200, 86400]:
-            with patch('clusterwatcher.storage.time.monotonic', return_value=now):
-                monitor.refresh_due()
-            rows.append(monitor.snapshot()['inf'][0]['directory'])
-        self.assertEqual(rows[0]['status'], 'skipped')
-        self.assertIsNone(rows[0]['error'])
-        self.assertEqual(rows[1]['used_bytes'], 1024)
-        self.assertNotIn('reason', rows[1])
-        self.assertNotIn('used_bytes', rows[2])
-        self.assertFalse(rows[2]['stale'])
+        before = monitor.snapshot()
+        monitor.refresh_due('directory')
+        self.assertEqual(monitor.snapshot(), before)
+        directory.assert_not_called()
 
     def test_quota_source_is_explicit_and_directory_remains_the_default(self):
         entry = '[[storage]]\ncluster="inf"\npath="/scratch"\n'

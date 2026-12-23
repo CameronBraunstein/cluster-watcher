@@ -61,3 +61,21 @@ def collect_quota(machine: Machine, target: StorageTarget) -> dict[str, object]:
         return {"error": f"Quota check timed out after {target.timeout_seconds} seconds"}
     except (OSError, RuntimeError, ValueError) as exc:
         return {"error": str(exc).strip()[:500] or "Quota check failed"}
+
+
+def quota_capacity(reading: dict) -> dict:
+    """Map user accounting onto the dashboard's capacity fields.
+
+    Prefer the soft limit: space permitted temporarily during a grace period
+    is not sustainable headroom. Use the hard limit only without a soft limit.
+    Over-limit usage remains exact, with zero available and a full circle.
+    Missing limits must not masquerade as free space on the shared filesystem.
+    """
+    if reading.get("error"):
+        return reading
+    total = reading["soft_limit_bytes"] or reading["hard_limit_bytes"]
+    if total <= 0:
+        raise ValueError("No finite user quota limit is reported for this filesystem")
+    used = reading["used_bytes"]
+    return {**reading, "total_bytes": total, "available_bytes": max(0, total - used),
+            "used_percent": round(min(100, 100 * used / total), 2)}

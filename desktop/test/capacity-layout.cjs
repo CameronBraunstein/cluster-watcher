@@ -19,9 +19,9 @@ async function assertCapacityLayout(contents) {
     try {
       for (const large of [false, true]) {
         if (large) {
-          labels[0].textContent = '123456/1234567 GPUs free';
-          labels[1].textContent = '12345/123456 nodes free';
-          card.style.setProperty('--availability-count-width', '23ch');
+          labels[0].textContent = '123456789012 GPUs';
+          labels[1].textContent = '12345678901 nodes';
+          card.style.setProperty('--availability-count-width', '17ch');
         }
         for (const width of [180, 260, 600]) {
           frame.style.width = width + 'px';

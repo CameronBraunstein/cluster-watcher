@@ -12,7 +12,7 @@ from helpers import TimedTestCase
 from clusterwatcher.models import Machine, StorageTarget
 from clusterwatcher.storage import StorageMonitor, parse_filesystem
 from clusterwatcher.storage_cache import StorageCache, storage_cache_key, default_storage_cache_path
-from clusterwatcher.storage_quota import collect_quota, parse_quota, quota_command
+from clusterwatcher.storage_quota import collect_quota, parse_quota, quota_command, quota_capacity
 
 TARGET = StorageTarget('/data/alice', directory_usage=False)
 MACHINE = Machine('cluster', 'login.example', 'alice', storage=(TARGET,))
@@ -110,28 +110,17 @@ class StoragePerformanceTests(TimedTestCase):
             monitor.refresh_due()
             self.assertEqual(monitor.snapshot()['cluster'][0]['status'], 'ok')
 
-    def test_saturated_directory_queue_cannot_block_any_fast_target_or_next_round(self):
-        entered, release = threading.Event(), threading.Event()
+    def test_legacy_scans_create_no_work_across_multiple_refresh_rounds(self):
+        """Only capacity checks run, independent of old directory settings."""
         targets = tuple(replace(TARGET, path=f'/data/{index}', directory_usage=True) for index in range(12))
         monitor = StorageMonitor([replace(MACHINE, storage=targets)])
-        def slow(*_):
-            entered.set(); release.wait(3)
-            return {'used_bytes': 1, 'error': None}
-        with patch('clusterwatcher.storage.collect_directory', side_effect=slow), patch('clusterwatcher.storage.collect_storage', return_value=GOOD) as fast:
-            thread = threading.Thread(target=monitor.refresh_due, args=('directory',)); thread.start()
-            try:
-                self.assertTrue(entered.wait(1))
-                with patch('clusterwatcher.storage.time.monotonic', return_value=0):
-                    monitor.refresh_due('fast')
-                self.assertEqual(fast.call_count, 12)
-                self.assertTrue(thread.is_alive())
-                self.assertTrue(all(row['status'] == 'ok' for row in monitor.snapshot()['cluster']))
-                with patch('clusterwatcher.storage.time.monotonic', return_value=301):
-                    monitor.refresh_due('fast')
-                self.assertEqual(fast.call_count, 24)
-            finally:
-                release.set(); thread.join(3)
-            self.assertFalse(thread.is_alive())
+        with patch('clusterwatcher.storage.collect_directory') as directory, patch('clusterwatcher.storage.collect_storage', return_value=GOOD) as fast:
+            for now, expected in [(0, 12), (299, 12), (301, 24)]:
+                with patch('clusterwatcher.storage.time.monotonic', return_value=now):
+                    monitor.refresh_due()
+                self.assertEqual(fast.call_count, expected)
+            directory.assert_not_called()
+            self.assertTrue(all('directory' not in row for row in monitor.snapshot()['cluster']))
 
     def test_quota_parser_matches_exact_filesystem_and_accepts_over_limit_usage(self):
         result = parse_quota(QUOTA, 'alice')
@@ -160,19 +149,127 @@ class StoragePerformanceTests(TimedTestCase):
         self.assertEqual(collect_quota(MACHINE, target), {'error': 'No quota available'})
 
     @patch('clusterwatcher.storage.collect_directory')
-    @patch('clusterwatcher.storage.collect_quota', return_value={**parse_quota(QUOTA, 'alice'), 'error': None})
+    @patch('clusterwatcher.storage.collect_quota')
     @patch('clusterwatcher.storage.collect_storage', return_value=GOOD)
-    def test_quota_replaces_du_and_persists_with_its_correct_scope(self, filesystem, quota, directory):
+    def test_retired_auxiliary_readings_are_not_restored_or_refreshed(self, filesystem, quota, directory):
+        """Restart keeps df capacity but ignores old directory/quota caches."""
+        target = replace(TARGET, directory_usage=True)
+        machine = replace(MACHINE, storage=(target,))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'cache.json'
+            cache = StorageCache(path)
+            cache.put(storage_cache_key(machine, target, 'directory'), 'directory', saved_reading(used_bytes=123))
+            cache.put(storage_cache_key(machine, target, 'quota'), 'quota', saved_reading(**parse_quota(QUOTA, 'alice')))
+            monitor = StorageMonitor([machine], path); monitor.refresh_due()
+            row = monitor.snapshot()['cluster'][0]
+            self.assertNotIn('directory', row)
+            self.assertNotIn('quota', row)
+            restarted = StorageMonitor([machine], path)
+            self.assertTrue(restarted.snapshot()['cluster'][0]['cached'])
+            restarted.refresh_due()
+            filesystem.assert_called_once()
+            directory.assert_not_called()
+            quota.assert_not_called()
+
+
+    def test_service_loop_never_starts_directory_work(self):
+        """The default background service never starts directory scans."""
+        stop = threading.Event()
+        target = replace(TARGET, directory_usage=True)
+        monitor = StorageMonitor([replace(MACHINE, storage=(target,))])
+        def collect(*_):
+            stop.set()
+            return GOOD
+        with patch('clusterwatcher.storage.collect_storage', side_effect=collect) as filesystem, \
+             patch('clusterwatcher.storage.collect_directory') as directory, \
+             patch('clusterwatcher.storage.collect_quota') as quota:
+            monitor.run_forever(stop)
+        filesystem.assert_called_once()
+        directory.assert_not_called()
+        quota.assert_not_called()
+        self.assertEqual(monitor.snapshot()['cluster'][0]['status'], 'ok')
+
+
+    def test_quota_capacity_prefers_soft_limit_and_bounds_overuse(self):
+        """The sustainable quota, not shared disk capacity, determines headroom."""
+        raw = parse_quota(QUOTA, 'alice')
+        normal = quota_capacity(raw)
+        self.assertEqual(normal['total_bytes'], 100 * 1024)
+        self.assertEqual(normal['available_bytes'], 58 * 1024)
+        self.assertEqual(normal['used_percent'], 42)
+        hard = quota_capacity({**raw, 'soft_limit_bytes': 0})
+        self.assertEqual(hard['total_bytes'], 200 * 1024)
+        over = quota_capacity({**raw, 'used_bytes': 242 * 1024})
+        self.assertEqual(over['used_bytes'], 242 * 1024)
+        self.assertEqual(over['available_bytes'], 0)
+        self.assertEqual(over['used_percent'], 100)
+        with self.assertRaisesRegex(ValueError, 'No finite user quota'):
+            quota_capacity({**raw, 'soft_limit_bytes': 0, 'hard_limit_bytes': 0})
+
+    @patch('clusterwatcher.storage.collect_directory')
+    @patch('clusterwatcher.storage.collect_storage', return_value=GOOD)
+    @patch('clusterwatcher.storage.collect_quota', return_value={**parse_quota(QUOTA, 'alice'), 'error': None})
+    def test_quota_is_primary_capacity_and_keeps_cadence_and_cache(self, quota, filesystem, directory):
+        """Opt-in quota checks replace df values, persist, and never scan directories."""
         target = replace(TARGET, usage_source='quota', directory_usage=True)
         machine = replace(MACHINE, storage=(target,))
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'cache.json'
-            monitor = StorageMonitor([machine], path); monitor.refresh_due()
+            # Even a fresh filesystem cache must not stand in for quota data.
+            StorageCache(path).put(storage_cache_key(machine, target, 'filesystem'), 'filesystem', saved_reading())
+            monitor = StorageMonitor([machine], path)
+            self.assertEqual(monitor.snapshot()['cluster'][0]['status'], 'loading')
+            with patch('clusterwatcher.storage.time.monotonic', return_value=0):
+                monitor.refresh_due()
             row = monitor.snapshot()['cluster'][0]
-            self.assertNotIn('directory', row)
-            self.assertEqual(row['quota']['scope'], 'user_filesystem')
-            directory.assert_not_called()
+            self.assertEqual(row['usage_source'], 'quota')
+            self.assertEqual(row['available_bytes'], 58 * 1024)
+            self.assertEqual(row['total_bytes'], 100 * 1024)
             restarted = StorageMonitor([machine], path)
-            self.assertTrue(restarted.snapshot()['cluster'][0]['quota']['cached'])
+            self.assertTrue(restarted.snapshot()['cluster'][0]['cached'])
             restarted.refresh_due()
-            self.assertEqual(quota.call_count, 1)
+            with patch('clusterwatcher.storage.time.monotonic', return_value=299):
+                monitor.refresh_due()
+            quota.assert_called_once()
+            quota.return_value = {'error': 'Quota unavailable'}
+            with patch('clusterwatcher.storage.time.monotonic', return_value=301):
+                monitor.refresh_due()
+            row = monitor.snapshot()['cluster'][0]
+            self.assertEqual(row['available_bytes'], 58 * 1024)
+            self.assertEqual(row['error'], 'Quota unavailable')
+            self.assertTrue(row['stale'])
+            self.assertEqual(quota.call_count, 2)
+            filesystem.assert_not_called()
+            directory.assert_not_called()
+
+    @patch('clusterwatcher.storage.collect_storage')
+    @patch('clusterwatcher.storage.collect_quota')
+    def test_quota_errors_or_unlimited_account_do_not_fall_back_to_filesystem(self, quota, filesystem):
+        target = replace(TARGET, usage_source='quota')
+        for reading in [{'error': 'No matching quota'},
+                        {**parse_quota(QUOTA, 'alice'), 'soft_limit_bytes': 0, 'hard_limit_bytes': 0}]:
+            quota.return_value = reading
+            monitor = StorageMonitor([replace(MACHINE, storage=(target,))])
+            monitor.refresh_due()
+            row = monitor.snapshot()['cluster'][0]
+            self.assertEqual(row['status'], 'error')
+            self.assertNotIn('available_bytes', row)
+        filesystem.assert_not_called()
+
+    @patch('clusterwatcher.storage.collect_quota')
+    def test_legacy_raw_quota_cache_restores_as_capacity(self, quota):
+        """Previously supplemental quota caches can safely supply primary capacity."""
+        target = replace(TARGET, usage_source='quota')
+        machine = replace(MACHINE, storage=(target,))
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'cache.json'
+            raw = {**parse_quota(QUOTA, 'alice'), 'status': 'ok',
+                   'updated_at': datetime.now(timezone.utc).isoformat()}
+            StorageCache(path).put(storage_cache_key(machine, target, 'quota'), 'quota', raw)
+            monitor = StorageMonitor([machine], path)
+            row = monitor.snapshot()['cluster'][0]
+            self.assertEqual(row['available_bytes'], 58 * 1024)
+            self.assertEqual(row['used_percent'], 42)
+            self.assertTrue(row['cached'])
+            monitor.refresh_due()
+            quota.assert_not_called()

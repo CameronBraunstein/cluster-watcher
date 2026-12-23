@@ -149,7 +149,7 @@ def _storage_targets(data: dict[str, object], names: set[str], machines: list[Ma
         if host is not None and (not isinstance(host, str) or not host.strip()):
             raise ValueError("storage host must name a configured direct SSH member")
         refresh, timeout = row.get("refresh_seconds", 300), row.get("timeout_seconds", 10)
-        directory_usage = row.get("directory_usage", "auto")
+        directory_usage = row.get("directory_usage", False)
         if not isinstance(directory_usage, bool) and directory_usage != "auto":
             raise ValueError('storage directory_usage must be true, false, or "auto"')
         usage_source = row.get("usage_source", "directory")

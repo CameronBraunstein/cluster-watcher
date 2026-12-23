@@ -318,6 +318,11 @@ def _partition_snapshot(
         "priority_tier": priority_row.get("priority_tier"),
         "reported_nodes": sum(int(row["nodes"]) for row in slurm_rows if str(row.get("nodes", "")).isdigit()),
         "node_states": dict(sorted(Counter(str(node["state"]) for node in node_details).items())),
+        # Compact clients need the state of owned nodes to exclude blue
+        # allocations from each category in the red segment's tooltip.
+        "user_node_states": dict(sorted(Counter(
+            str(node["state"]) for node in node_details if node["user_usage"]["node"]
+        ).items())),
         "user_nodes": {
             "full": sum(node["user_usage"]["node"] == "full" for node in node_details),
             "partial": sum(node["user_usage"]["node"] == "partial" for node in node_details),

@@ -18,9 +18,9 @@ test('filesystem text remains beneath the job bar in a collapsed cluster across 
   assert.match(group[1], /class="storage-name">scratch<\/span>/);
   assert.doesNotMatch(group[1], /storage-track|class="storage-fill"/);
   assert.doesNotMatch(group[1], /% used/);
-  assert.match(group[1], /class="storage-value">307 KB left<\/span>/);
-  assert.match(group[1], /614 KB used; 307 KB available; 1 MB total/);
-  assert.match(group[1], /not a project quota or directory size/);
+  assert.match(group[1], /class="storage-value">307 KB free<\/span>/);
+  assert.match(group[1], /Used: 614 KB\nAvailable: 307 KB\nTotal: 1.02 MB/);
+  assert.doesNotMatch(group[1], /not a project quota|Latest update|Filesystem usage/);
   assert.match(frameDocument(html, 'status'), /class="cluster-storage"/);
 });
 
@@ -28,15 +28,15 @@ test('storage errors preserve old capacity and distinguish missing data from zer
   const stale = storageRows([{ ...row, status: 'error', stale: true, error: 'Timed out' }]);
   assert.match(stale, /storage-stale/);
   assert.match(stale, /storage-warning/);
-  assert.match(stale, /class="storage-value">307 KB left/);
+  assert.match(stale, /class="storage-value">307 KB free/);
   assert.doesNotMatch(stale, /% used/);
-  assert.match(stale, /Last known reading/);
+  assert.match(stale, /Showing the last known filesystem reading/);
   const missing = storageRows([{ status: 'error', error: 'Permission denied' }]);
   assert.match(missing, /Unavailable/);
   assert.doesNotMatch(missing, /aria-valuenow|0% used/);
   assert.match(storageRows([{ status: 'loading' }]), /Loading…/);
-  assert.match(storageRows([{ ...row, used_percent: 0, used_bytes: 0 }]), /class="storage-value">307 KB left/);
-  assert.match(storageRows([{ ...row, used_percent: 100 }]), /class="storage-value">307 KB left/);
+  assert.match(storageRows([{ ...row, used_percent: 0, used_bytes: 0 }]), /class="storage-value">307 KB free/);
+  assert.match(storageRows([{ ...row, used_percent: 100 }]), /class="storage-value">307 KB free/);
 });
 
 test('storage labels and errors are escaped and invalid capacities cannot inject CSS', () => {
@@ -44,7 +44,7 @@ test('storage labels and errors are escaped and invalid capacities cannot inject
   assert.doesNotMatch(html, /<img>|<script>|width:5;|color:red/);
   assert.match(html, /&lt;img&gt;/);
   assert.match(html, /&lt;script&gt;bad/);
-  assert.equal(formatBytes(1000 ** 4), '1 TB');
+  assert.equal(formatBytes(1000 ** 4), '1.00 TB');
   assert.equal(formatBytes(-1), 'Unavailable');
 });
 
@@ -59,17 +59,17 @@ test('storage shows names and capacity without bars in all states', () => {
       used_percent: status === 'ok' ? 66.67 : null, error: status === 'error' ? 'Timed out' : null }]);
     assert.doesNotMatch(html, /storage-track|class="storage-fill"|% used/);
     assert.match(html, /class="storage-name">project &lt;scratch&gt;<\/span>/);
-    const label = status === 'ok' ? '307 KB left' : status === 'loading' ? 'Loading…' : 'Unavailable';
+    const label = status === 'ok' ? '307 KB free' : status === 'loading' ? 'Loading…' : 'Unavailable';
     assert.ok(html.includes('class="storage-value">' + label));
   }
 });
 
-test('remaining space selects whole-number units without a used/total fraction', () => {
-  for (const [total, expected] of [[200.2e12, '200 TB'], [8e9, '8 GB'],
-    [2e15, '2 PB'], [1e12, '1 TB'], [100, '100 B'], [1000, '1 KB']]) {
+test('remaining space selects three-significant-digit units without a used/total fraction', () => {
+  for (const [total, expected] of [[200.2e12, '200 TB'], [8e9, '8.00 GB'],
+    [2e15, '2.00 PB'], [1e12, '1.00 TB'], [100, '100 B'], [1000, '1.00 KB']]) {
     assert.equal(formatBytes(total), expected);
     const html = storageRows([{ ...row, total_bytes: total * 3, used_bytes: total, available_bytes: total }]);
-    assert.ok(html.includes('class="storage-value">' + expected + ' left</span>'));
+    assert.ok(html.includes('class="storage-value">' + expected + ' free</span>'));
   }
 });
 
@@ -98,85 +98,35 @@ test('unnamed storage omits its label rather than using the path basename', () =
   for (const name of [null, undefined, '']) {
     const html = storageRows([{ ...row, name }]);
     assert.doesNotMatch(html, /class="storage-name"/);
-    assert.match(html, /class="storage-value">307 KB left/);
+    assert.match(html, /class="storage-value">307 KB free/);
   }
 });
 
-test('directory details stay in tooltips while the visible text shows only remaining space', () => {
-  const html = storageRows([{ ...row, directory: { status: 'ok', used_bytes: 4096 } }]);
-  assert.match(html, /class="storage-value">307 KB left<\/span>/);
-  assert.match(html, /Directory disk usage: 4 KB/);
-  assert.doesNotMatch(html, /class="storage-directory|filesystem used<\/span>/);
-  assert.match(html, /aria-valuenow="66.67"/); // Circle still represents filesystem utilization.
-  const equal = storageRows([{ ...row, directory: { status: 'ok', used_bytes: row.used_bytes } }]);
-  assert.doesNotMatch(equal, /class="storage-directory/);
-  assert.match(equal, /Directory disk usage: 614 KB/); // Details remain in tooltip.
-  const zero = storageRows([{ ...row, directory: { status: 'ok', used_bytes: 0 } }]);
-  assert.match(zero, /Directory disk usage: 0 B/);
-});
-
-test('directory failures retain known bytes without hiding filesystem data', () => {
-  const html = storageRows([{ ...row, directory: { status: 'error', used_bytes: 4096,
-    stale: true, error: 'Timed out <script>', updated_at: '2026-12-16T12:00:00Z' } }]);
-  assert.match(html, /Directory: last known reading; the latest scan failed/);
-  assert.match(html, /Directory disk usage: 4 KB/);
-  assert.match(html, /storage-warning/);
-  assert.match(html, /Directory latest update:/);
-  assert.match(html, /Timed out &lt;script&gt;/);
-  assert.doesNotMatch(html, /class="storage-row storage-stale"/);
-  for (const [status, text] of [['loading', 'Directory loading…'], ['error', 'Directory unavailable']]) {
-    const missing = storageRows([{ ...row, directory: { status } }]);
-    assert.ok(missing.includes(text));
-    assert.match(missing, /class="storage-value">307 KB left/);
+test('storage tooltip has only path and filesystem capacities despite legacy auxiliary readings', () => {
+  const expected = '/scratch/project\nUsed: 614 KB\nAvailable: 307 KB\nTotal: 1.02 MB';
+  for (const extra of [
+    { directory: { status: 'ok', used_bytes: 4096 } },
+    { directory: { status: 'error', used_bytes: 4096, error: 'Old du timeout' } },
+    { directory: { status: 'skipped', reason: 'mount_root' } },
+    { quota: { status: 'ok', used_bytes: 42, soft_limit_bytes: 100, hard_limit_bytes: 200 } },
+    { quota: { status: 'error', error: 'Old quota timeout' } },
+    { cached: true, stale: true, collector: 'inf', clusters: ['inf', 'wks'] },
+  ]) {
+    const html = storageRows([{ ...row, ...extra }]);
+    assert.equal(/data-fast-tooltip="([^"]*)"/.exec(html)[1], expected);
+    assert.doesNotMatch(html, /storage-warning|Directory|Quota|Checked via|Latest update/);
+    assert.match(html, /class="storage-value">307 KB free/);
   }
-  const failedFilesystem = storageRows([{ ...row, used_percent: null, error: 'df failed',
-    directory: { status: 'ok', used_bytes: 4096 } }]);
-  assert.match(failedFilesystem, /Directory disk usage: 4 KB/);
-  assert.match(failedFilesystem, /storage-unknown/);
 });
 
-test('auto mount-root decisions hide directory text without a warning', () => {
-  const html = storageRows([{ ...row, directory: { status: 'skipped', reason: 'mount_root', error: null } }]);
-  assert.match(html, /Directory scan skipped: this path is a mount root/);
-  assert.match(html, /class="storage-value">307 KB left/);
-  assert.doesNotMatch(html, /class="storage-directory|storage-warning|Directory unavailable/);
+test('filesystem errors have their own warning tooltip without expanding the capacity tooltip', () => {
+  const html = storageRows([{ ...row, stale: true, error: 'Connection timed out' }]);
+  const tips = [...html.matchAll(/data-fast-tooltip="([^"]*)"/g)].map(match => match[1]);
+  assert.equal(tips[0].split('\n').length, 4);
+  assert.doesNotMatch(tips[0], /timed out|update|cached/i);
+  assert.match(tips[1], /Storage refresh failed: Connection timed out/);
+  assert.match(html, /class="storage-warning" tabindex="0" role="img"/);
 });
-
-test('quota usage has an explicit filesystem-wide scope and separate limits', () => {
-  const quota = { status: 'ok', used_bytes: 420e9, soft_limit_bytes: 500e9, hard_limit_bytes: 600e9,
-    scope: 'user_filesystem', username: 'alice', filesystem: 'server:/home', updated_at: row.updated_at };
-  const html = storageRows([{ ...row, quota }]);
-  assert.match(html, /420 GB used;/);
-  assert.match(html, /not just this directory/);
-  assert.match(html, /soft limit: 500 GB; hard limit: 600 GB/);
-  assert.doesNotMatch(html, /class="storage-directory/);
-  assert.match(html, /aria-valuenow="66.67"/);
-  const stale = storageRows([{ ...row, quota: { ...quota, stale: true, error: 'Quota failed <script>' } }]);
-  assert.match(stale, /420 GB used;/);
-  assert.match(stale, /Quota failed &lt;script&gt;/);
-  assert.match(stale, /storage-warning/);
-  const missing = storageRows([{ ...row, quota: { status: 'error', error: 'Unsupported' } }]);
-  assert.match(missing, /User usage unavailable/);
-  const loading = storageRows([{ ...row, quota: { status: 'loading' } }]);
-  assert.match(loading, /User usage loading/);
-});
-
-test('expired cached readings are distinguished from failed refreshes', () => {
-  const html = storageRows([{ ...row, cached: true, stale: true,
-    directory: { status: 'ok', used_bytes: 4096, cached: true, stale: true },
-    quota: { status: 'ok', used_bytes: 4096, cached: true, stale: true } }]);
-  assert.match(html, /Cached filesystem reading; awaiting refresh/);
-  assert.match(html, /Cached directory reading; awaiting refresh/);
-  assert.match(html, /Cached quota reading; awaiting refresh/);
-  assert.doesNotMatch(html, /latest check failed|latest scan failed|storage-warning/);
-});
-
-test('shared storage tooltips identify the collector while keeping names optional', () => {
-  const html = storageRows([{ ...row, name: null, clusters: ['inf', 'wks'], collector: 'inf' }]);
-  assert.match(html, /Checked via: inf/);
-  assert.doesNotMatch(html, /class="storage-name"/);
-});
-
 
 test('storage circles occupy a left gutter so text aligns with cluster names', () => {
   assert.match(STORAGE_CSS, /\.cluster-storage\{[^}]*margin:3px 0 0 -18px;min-width:0/);
@@ -188,7 +138,62 @@ test('storage circles occupy a left gutter so text aligns with cluster names', (
 
 test('remaining space uses available bytes, excluding reserved space, and preserves zero', () => {
   const html = storageRows([{ ...row, total_bytes: 10e12, used_bytes: 6e12, available_bytes: 3e12 }]);
-  assert.match(html, /class="storage-value">3 TB left<\/span>/);
+  assert.match(html, /class="storage-value">3.00 TB free<\/span>/);
   assert.doesNotMatch(html, /class="storage-value">4 TB/);
-  assert.match(storageRows([{ ...row, available_bytes: 0 }]), /class="storage-value">0 B left<\/span>/);
+  assert.match(storageRows([{ ...row, available_bytes: 0 }]), /class="storage-value">0 B free<\/span>/);
+});
+
+
+test('remaining capacity keeps three significant digits including trailing decimals and unit boundaries', () => {
+  for (const [bytes, expected] of [
+    [144e9, '144 GB'], [27.43e9, '27.4 GB'], [27e9, '27.0 GB'],
+    [3.523e9, '3.52 GB'], [1e9, '1.00 GB'], [999.9e9, '1.00 TB'],
+    [999.4e9, '999 GB'], [99.99e9, '100 GB'], [0, '0 B'], [Infinity, 'Unavailable'],
+  ]) assert.equal(formatBytes(bytes), expected);
+});
+
+
+test('quota rows show personal headroom and quota-specific four-line tooltip', () => {
+  const html = storageRows([{ ...row, usage_source: 'quota', used_bytes: 73e9,
+    total_bytes: 100e9, available_bytes: 27e9, used_percent: 73 }]);
+  assert.match(html, /class="storage-value">27.0 GB free/);
+  assert.match(html, /--storage-fill:73%/);
+  const tooltip = /data-fast-tooltip="([^"]*)"/.exec(html)[1];
+  assert.equal(tooltip, '/scratch/project\nQuota used: 73.0 GB\nQuota available: 27.0 GB\nQuota total: 100 GB');
+});
+
+test('over-quota usage replaces the circle with an exclamation and exact excess', () => {
+  const html = storageRows([{ ...row, usage_source: 'quota', used_bytes: 110e9,
+    total_bytes: 100e9, available_bytes: 0, used_percent: 100,
+    stale: true, error: 'Quota check timed out' }]);
+  assert.match(html, /class="storage-value">10.0 GB over/);
+  assert.match(html, /class="storage-over" aria-hidden="true">❗/);
+  assert.match(html, /Quota exceeded by 10.0 GB/);
+  assert.doesNotMatch(html, /class="storage-circle"|--storage-fill:/);
+  assert.match(html, /Quota used: 110 GB/);
+  assert.match(html, /Showing the last known quota reading/);
+  assert.doesNotMatch(html, /last known filesystem|storage-unknown/);
+});
+
+
+test('quota limit equality and filesystem fullness retain circles and free text', () => {
+  for (const usage_source of ['quota', 'filesystem']) {
+    const html = storageRows([{ ...row, usage_source, used_bytes: 100e9,
+      total_bytes: 100e9, available_bytes: 0, used_percent: 100 }]);
+    assert.match(html, /class="storage-value">0 B free/);
+    assert.match(html, /class="storage-circle"/);
+    assert.doesNotMatch(html, /storage-over|Quota exceeded|❗/);
+  }
+});
+
+test('quota overage uses three significant digits, keeps tooltip compact, and recovers', () => {
+  const quota = { ...row, usage_source: 'quota', name: 'nethome', used_bytes: 127.43e9,
+    total_bytes: 100e9, available_bytes: 0, used_percent: 100 };
+  const html = storageRows([quota]);
+  assert.match(html, /class="storage-name">nethome/);
+  assert.match(html, /class="storage-value">27.4 GB over/);
+  assert.equal(/data-fast-tooltip="([^"]*)"/.exec(html)[1].split('\n').length, 4);
+  const recovered = storageRows([{ ...quota, used_bytes: 73e9, available_bytes: 27e9, used_percent: 73 }]);
+  assert.match(recovered, /class="storage-value">27.0 GB free/);
+  assert.doesNotMatch(recovered, /storage-over|Quota exceeded|❗/);
 });

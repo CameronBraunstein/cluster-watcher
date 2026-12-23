@@ -39,12 +39,12 @@ async function assertStorageLayout(contents) {
         check(doc.defaultView.getComputedStyle(circle).backgroundImage.includes('conic-gradient'),
           'Storage indicator must render its clockwise fill');
         check(row.getAttribute('aria-valuenow') === '60', 'Occupancy must be accessible');
-        check(row.querySelector('.storage-value').textContent === '59 TB left', 'Storage must show available space only');
+        check(row.querySelector('.storage-value').textContent === '58.8 TB free', 'Storage must show available space only');
         check(!row.querySelector('.storage-directory, .storage-quota'), 'Usage detail belongs in the tooltip only');
-        check(row.getAttribute('aria-label').includes('Directory disk usage: 420 GB'), 'Directory detail must remain accessible');
-        check(row.getAttribute('aria-label').includes('500 GB used'), 'Quota detail must remain accessible');
+        check(!/Directory|Quota|quota/.test(row.getAttribute('aria-label')), 'Storage tooltip must omit retired usage readings');
+        check(row.getAttribute('aria-label').split('\\n').length === 4, 'Storage tooltip must contain only path, used, available, and total');
         check(row.getClientRects().length > 0, 'Storage must remain visible in a collapsed cluster');
-        check(row.getAttribute('aria-label').includes('88 TB used'), 'Capacity must be available to assistive technology');
+        check(row.getAttribute('aria-label').includes('Used: 88.2 TB'), 'Capacity must be available to assistive technology');
         for (const child of row.children) {
           const box = child.getBoundingClientRect();
           check(box.left >= bounds.left - .1 && box.right <= bounds.right + .1,

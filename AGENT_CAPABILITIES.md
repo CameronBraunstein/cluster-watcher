@@ -309,43 +309,39 @@ python3 -m unittest discover -s tests -v
 
 ## Filesystem storage monitoring
 
-Optional `[[storage]]` entries in `clusters.toml` define a cluster, optional display name and direct host,
-absolute remote path, and `metric = "filesystem"`. The service independently
-collects `df -Pk` readings every 300 seconds by default with a ten-second per-target
-deadline. `clusters[].storage` in full/summary `/api/v1/snapshot` includes capacity
-in bytes, utilization, `status`, `error`, `stale`, `checked_at`, and successful
-`updated_at`. Failure preserves the last reading. These values describe a shared
-filesystem, **not directory usage or a personal/project quota**. Do not infer the
-user can consume all free capacity. The display is shared across VS Code, browser,
-and desktop, with name, total capacity (whole numbers in automatically selected decimal
-units), and a clockwise circular occupancy indicator that changes from green to red;
-see README Storage monitoring for configuration and routing.
+Optional `[[storage]]` entries in `clusters.toml` define cluster membership,
+optional display name/direct host, and an absolute remote path. The service
+runs `df -Pk` by default, or Linux user quota accounting for entries with
+`usage_source = "quota"`, every 300 seconds with a ten-second remote budget
+(quota allows two additional seconds of local SSH grace). `clusters[].storage` in full/summary snapshots and `/api/status`
+contains exact byte counts, utilization, timestamps, status, and stale/error
+flags. Default readings describe the shared filesystem, not directory size or
+personal quota; do not infer that the user may consume all its available space.
+Quota rows expose `usage_source = "quota"`, `scope = "user_filesystem"`, and
+soft/hard limits. Their total is the soft limit (hard limit if no soft limit);
+available bytes are clamped to zero above the selected limit. The graphical
+display replaces the circle with ❗ and shows `used_bytes - total_bytes` as
+three-significant-digit space **over** the quota; at equality it shows `0 B free`. A missing finite
+limit or failed quota query produces a warning, never a fallback to shared capacity.
 
-Omitting a storage name leaves the display unnamed. `directory_usage` defaults
-to `"auto"`: resolve the remote path and check with util-linux `mountpoint`, skipping
-mount roots and scanning subdirectories with `du -skx`. Explicit `true` forces a
-scan; `false` disables checks. Detection and scanning share the remote timeout
-(default 3600s) and refresh schedule (43200s). Detection errors do not start a scan.
-A mount root returns directory `status: "skipped"`, `reason: "mount_root"`.
-Its result is `clusters[].storage[].directory`, with `used_bytes`, independent
-status/error/staleness and timestamps. Directory scanning requires remote GNU
-`timeout`; failures never replace a complete reading with a partial scan.
-When directory usage differs from filesystem usage, the UI labels both values.
-Neither is a personal quota, and the circle always shows filesystem occupancy.
+The shared graphical display shows a clockwise occupancy circle and the name
+plus available space, for example `scratch 27.4 GB free`. Decimal units use
+three significant digits (`144 GB`, `27.0 GB`, `3.52 GB`); zero is `0 B`.
+The row tooltip contains only the full path, used, available, and total capacity.
+Refresh failures retain the last reading, with details on a separate warning icon.
+An omitted name leaves the row unnamed.
 
-Storage successes are persisted privately across service restarts; cached values
-keep their original timestamps and expired readings refresh in the background.
-Fast filesystem/quota checks use independent workers from recursive scans.
-`usage_source = "quota"` replaces directory scanning with Linux user quota
-accounting. The API exposes `quota.scope = "user_filesystem"`, user, filesystem,
-used bytes, and soft/hard limits. This is not a directory measurement or GPU/RAM
-quota. Only an exact `df` filesystem match is accepted; unavailable accounting
-produces an error without falling back to an expensive directory scan.
+No recursive directory scans are scheduled. Legacy `directory_usage`,
+`directory_refresh_seconds`, and `directory_timeout_seconds` are ignored.
+`usage_source = "directory"` retains filesystem-only behavior. Explicit quota
+entries use quota as their primary reading and label the tooltip accordingly.
+Directory caches are ignored; quota and filesystem caches remain isolated.
+Successful capacity readings persist privately across restarts; fresh values
+keep their timestamps until due, and expired readings refresh in the background.
 
 Storage `cluster` may be a name or ordered array of cluster names. Shared paths
 are measured once through the first visible non-direct cluster, falling back to
 the first visible cluster if all are direct. API readings are fanned out to all
 viewers with identical timestamps and include `collector`/`clusters` metadata.
-Directory scans run sequentially by space per collector, on a 12-hour cadence
-with a one-hour scan limit. Fast filesystem/quota checks retain their separate
-queue and short connection timeouts; they also serialize spaces per collector.
+Paths on the same collector are checked sequentially; up to eight collectors
+run concurrently, independently of jobs and scheduler polling.

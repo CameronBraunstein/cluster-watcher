@@ -47,7 +47,7 @@ gpudev = 15
 # Pending-job waits are displayed as < 5 minutes, < 30 minutes, then as a nearest-hour estimate.
 wait_threshold_minutes = [5, 30]
 
-# Optional filesystem capacity below cluster job status (not directory sizes/quotas).
+# Optional filesystem capacity or personal user quota below cluster job status.
 # Add entries manually, then restart the backend. Paths must be absolute.
 # [[storage]]
 # cluster = ["cluster-a", "cluster-b"] # Shared reading; prefer first non-direct cluster.
@@ -56,10 +56,7 @@ wait_threshold_minutes = [5, 30]
 # metric = "filesystem"
 # refresh_seconds = 300
 # timeout_seconds = 10
-# usage_source = "directory" # Or "quota" for filesystem-wide Linux user accounting.
-# directory_usage = "auto" # Default: skip mount roots; true forces scans, false disables.
-# directory_refresh_seconds = 43200 # 12 hours
-# directory_timeout_seconds = 3600 # 1 hour; SSH connections still use timeout_seconds.
+# usage_source = "quota" # Optional: show remaining user quota instead of shared free space.
 # host = "member.example.org" # Required only for a multi-host direct SSH cluster.
 
 # Optional per-device GPU/APU profiles live in this same configuration file.
