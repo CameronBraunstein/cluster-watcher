@@ -1,7 +1,7 @@
 {
   "name": "cluster-watcher-desktop",
   "productName": "Cluster Watcher",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Desktop frontend for Cluster Watcher jobs, capacity and SSH sessions",
   "homepage": "https://github.com/CameronBraunstein/cluster-watcher",
   "author": "Cameron Braunstein",

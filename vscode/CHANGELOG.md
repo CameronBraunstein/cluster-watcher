@@ -4,7 +4,10 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
-## 0.2.6 - 2026-12-23
+## 0.2.7 - 2026-12-23
+
+- Package native release archives in the runner temporary directory so Linux
+  builds can publish even when Docker owns the build-output directory.
 
 - Install standalone backends as one-folder archives, reusing bundled libraries
   across commands and preserving older runtimes during updates. Includes updated
@@ -29,6 +32,11 @@ All notable changes to the Cluster Watcher VS Code extension.
   show group-login actions only when multiple group members are logged out.
 - Automatically prune superseded test runtimes and desktop packages while
   preserving the newest artifacts and those referenced by active processes.
+
+## 0.2.6 - 2026-12-23
+
+- Release aborted during Linux archive packaging; no GitHub Release or
+  Marketplace extension was published. Changes are included in 0.2.7.
 
 ## 0.2.5 - 2026-12-06
 

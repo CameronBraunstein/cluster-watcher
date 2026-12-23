@@ -4,7 +4,9 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -78,6 +80,41 @@ class RuntimeInstallTests(TimedTestCase):
                 if os.name != 'nt':
                     self.assertEqual(archive.extractfile(f'{RUNTIME}/alias').read(), b'library')
                     self.assertEqual(archive.extractfile(f'{RUNTIME}/current/module').read(), b'framework')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX Docker output permissions')
+    def test_release_packages_read_only_build_into_runner_temp(self):
+        """Execute the release step with a dist directory the runner cannot write."""
+        if os.geteuid() == 0:
+            self.skipTest('root bypasses the read-only directory permissions')
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        step = workflow.split('- name: Package immutable runtime and executable', 1)[1]
+        command = next(line.strip() for line in step.splitlines()
+                       if line.strip().startswith('python scripts/package-standalone.py'))
+        artifact = 'cluster-watcher-linux-x86_64'
+        command = command.replace('${{ matrix.artifact }}', artifact)
+        command = command.replace('python ', shlex.quote(sys.executable) + ' ', 1)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/package-standalone.py').write_text(
+                (ROOT / 'scripts/package-standalone.py').read_text())
+            dist = root / 'dist'
+            bundle = dist / artifact
+            bundle.mkdir(parents=True)
+            (bundle / artifact).write_text('executable')
+            temporary = root / 'runner-temp'
+            temporary.mkdir()
+            dist.chmod(0o555)
+            try:
+                result = subprocess.run(['bash', '-c', command], cwd=root,
+                                        env={**os.environ, 'RUNNER_TEMP': str(temporary)},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                with tarfile.open(temporary / f'{artifact}.tar.gz') as archive:
+                    self.assertEqual(archive.extractfile(artifact).read(), b'executable')
+                self.assertFalse((dist / f'{artifact}.tar.gz').exists())
+            finally:
+                dist.chmod(0o755)
 
     @unittest.skipIf(os.name == 'nt', 'POSIX symlinks')
     def test_packaging_rejects_directory_cycles_and_escaping_links(self):

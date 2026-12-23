@@ -113,11 +113,14 @@ jobs:
 
       - name: Package immutable runtime and executable
         shell: bash
-        run: python scripts/package-standalone.py "dist/${{ matrix.artifact }}" "dist/${{ matrix.artifact }}.tar.gz"
+        run: |
+          # Linux builds run in Docker, so dist/ may be owned by root. The
+          # runner can read the build but must write archives in its own temp dir.
+          python scripts/package-standalone.py "dist/${{ matrix.artifact }}" "$RUNNER_TEMP/${{ matrix.artifact }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: dist/${{ matrix.artifact }}.tar.gz
+          path: ${{ runner.temp }}/${{ matrix.artifact }}.tar.gz
           if-no-files-found: error
 
   vsix:

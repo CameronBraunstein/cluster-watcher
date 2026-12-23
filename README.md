@@ -623,6 +623,9 @@ The extension and standalone command can coexist. On the same host, as the same 
 
 ### Standalone packaging and updates
 
+Release CI writes archives into the runner temporary directory, allowing Linux
+build output to remain read-only when produced by Docker.
+
 Standalone builds now use PyInstaller's **one-folder** format. The installer
 extracts the release archive once, installing the executable and a uniquely
 named `.cluster-watcher-runtime-<build-id>/` directory beside it. Each command
