@@ -4,6 +4,11 @@ All notable changes to the Cluster Watcher VS Code extension.
 
 ## Unreleased
 
+## 0.2.9 - 2026-12-28
+
+- Download the Linux desktop app as a Debian package or AppImage from GitHub Releases.
+- Use **Application → Check for Desktop Updates…** to find and verify new desktop installers.
+
 ## 0.2.8 - 2026-12-23
 
 - Publish to the VS Code Marketplace using tenant-level OIDC login without
