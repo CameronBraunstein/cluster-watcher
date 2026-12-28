@@ -106,6 +106,10 @@ Configured `[[tunnel]]` entries appear below the local toggle, just as in VS Cod
 
 Desktop archives and disclosure state persist independently from VS Code and your browser, and are separated by service/tunnel so similarly named clusters cannot share archived jobs accidentally. Logs and scripts open in the shared viewer dialog. The app never saves passwords or OTPs. Desktop preferences are stored separately from cluster configuration, under Electron's application-data directory (`~/.config/cluster-watcher-desktop/settings.json` on a typical Linux desktop).
 
+Desktop ships its own copy of the dashboard. Updating the VS Code extension updates the sidebar. To update the desktop window, choose **Application → Check for Desktop Updates…**. The app compares its version with the latest stable GitHub release. On x86-64 Linux it downloads the matching installer and verifies the release checksum. For a Debian install, finish the upgrade in the system package installer. For an AppImage, the app replaces the current file. Quit and reopen the app to load the updated UI.
+
+**Upgrading an older desktop app for the first time:** versions without the update menu need one manual upgrade. Use the desktop package from a [GitHub release](https://github.com/CameronBraunstein/cluster-watcher/releases) that includes it, or build this checkout using the commands below.
+
 Build installable Linux packages from the repository root:
 
 ```bash
@@ -118,7 +122,8 @@ This writes a `.deb` and an `.AppImage` to `desktop/dist/` **on the machine wher
 
 ```bash
 # From the repository root, for an x86-64 build:
-sudo apt install ./desktop/dist/cluster-watcher-desktop-*-linux-amd64.deb
+version=$(node -p "require('./desktop/package.json').version")
+sudo apt install --reinstall "./desktop/dist/cluster-watcher-desktop-${version}-linux-amd64.deb"
 ```
 
 To install on another machine, either build there with the commands above or copy the generated `.deb` there first. For example, run the following on the destination machine, substituting your build host and checkout path:
@@ -131,7 +136,7 @@ sudo apt install "$PWD/cluster-watcher-desktop-0.2.5-linux-amd64.deb"
 
 If `apt` reports **Unsupported file … given on commandline**, first use `ls -l` on that exact path. A missing installer or an incorrect working directory can cause this message. The package above is for x86-64/amd64 machines; build for your destination architecture when it differs.
 
-Open **Cluster Watcher** from the applications menu, then use your desktop's **Pin** or **Add to Favorites** action. The `.deb` supplies the desktop entry and icon. The portable AppImage can be launched directly after `chmod +x`; menu registration for an AppImage depends on your desktop's AppImage integration. Uninstall the Debian package with `sudo apt remove cluster-watcher-desktop`; the backend and personal configuration are separate. Desktop packages are currently unsigned development builds, not automatically published releases.
+Open **Cluster Watcher** from the applications menu, then use your desktop's **Pin** or **Add to Favorites** action. The `.deb` supplies the desktop entry and icon. The portable AppImage can be launched directly after `chmod +x`; menu registration for an AppImage depends on your desktop's AppImage integration. Uninstall the Debian package with `sudo apt remove cluster-watcher-desktop`; the backend and personal configuration are separate. Release builds attach the x86-64 Linux desktop packages to the GitHub release.
 
 To verify desktop changes:
 
@@ -143,7 +148,7 @@ npm run test:smoke
 xvfb-run -a node_modules/.bin/electron --no-sandbox test/smoke.cjs
 ```
 
-The smoke test uses a simulated local service, opens a real Electron window, checks the shared cards, archives, tunnel switching, credential cancellation, and renderer isolation, and confirms that closing the window preserves the service. The `--no-sandbox` flag above is for the isolated CI test environment; normal application launch keeps Electron's sandbox enabled. CI builds the Linux artifacts for download without publishing them. The release script keeps the desktop version aligned with the backend and extension; desktop artifacts are currently distributed separately from the published VSIX.
+The smoke test uses a simulated local service, opens a real Electron window, checks the shared cards, archives, tunnel switching, credential cancellation, and renderer isolation, and confirms that closing the window preserves the service. The `--no-sandbox` flag above is for the isolated CI test environment; normal application launch keeps Electron's sandbox enabled. Branch CI builds the Linux artifacts for testing. The release script keeps the desktop version aligned with the backend and extension; the release workflow publishes the desktop installers alongside the VSIX.
 
 ### Connect to a service through SSH
 

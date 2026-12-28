@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -31,7 +32,7 @@ jobs:
       - run: npm run package:linux
       - uses: actions/upload-artifact@v4
         with:
-          name: cluster-watcher-desktop-linux
+          name: desktop-linux-installers
           path: |
             desktop/dist/*.deb
             desktop/dist/*.AppImage

@@ -12,6 +12,7 @@ const { resolveConfigPath, persistentServiceCommand } = require('../vscode/servi
 const { DesktopBackend } = require('./backend.cjs');
 const { Settings, localEndpoint } = require('./settings.cjs');
 const { ORIGIN, trustedSender, proxyApi } = require('./protocol.cjs');
+const { desktopUpdater } = require('./update.cjs');
 const { createUI } = require('./ui.cjs');
 
 /** Register before Electron is ready so the bundled UI has a stable secure origin. */
@@ -145,6 +146,7 @@ async function createDesktop({ settingsFile, initialize = true, show = true } = 
   const action = (callback) => () => { void Promise.resolve().then(callback).catch(reportError); };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Application', submenu: [
+      { label: 'Check for Desktop Updates…', click: action(desktopUpdater(electron, window)) },
       { label: 'Choose backend executable…', click: action(async () => { const selected = await chooseFile(); if (selected) { await manager.select(selected); await controller.loadTunnels(); } }) },
       { label: 'Choose clusters.toml…', click: action(chooseConfiguration) },
       { label: 'Create configuration from example…', click: action(createConfiguration) },

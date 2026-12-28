@@ -32,7 +32,7 @@ async function assertClusterKeyboardNavigation(contents) {
   assert.equal(await evaluate("return doc.defaultView.getComputedStyle(doc.getElementById('cluster-watcher-tooltip')).display;"), 'none');
   await key('Tab');
   assert.equal(await evaluate("return doc.activeElement.matches('.storage-row');"), true);
-  assert.match(await evaluate("return doc.getElementById('cluster-watcher-tooltip').textContent;"), /not a project quota/);
+  assert.match(await evaluate("return doc.getElementById('cluster-watcher-tooltip').textContent;"), /Available: 58\.8 TB/);
   await key('Tab');
   assert.equal(await evaluate("return doc.activeElement.matches('.partition-card');"), true,
     'Tab must reach the partition article without clicking it');

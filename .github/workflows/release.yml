@@ -123,6 +123,10 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.artifact }}.tar.gz
           if-no-files-found: error
 
+  desktop:
+    needs: check-version
+    uses: ./.github/workflows/desktop.yml
+
   vsix:
     name: VS Code extension package
     needs: [check-version, standalone]
@@ -157,7 +161,7 @@ jobs:
 
   release:
     name: Create GitHub Release
-    needs: [standalone, vsix]
+    needs: [standalone, vsix, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
