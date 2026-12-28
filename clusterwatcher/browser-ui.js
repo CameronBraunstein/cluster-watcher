@@ -204,6 +204,172 @@ ${remaining}`);
     }
   });
 
+  // vscode/storage-explorer.js
+  var require_storage_explorer = __commonJS({
+    "vscode/storage-explorer.js"(exports, module) {
+      "use strict";
+      var explorerControls = `<p id="root"></p>
+<button id="start" disabled>Start scan</button> <button id="stop" disabled>Stop scan</button>
+<p id="progress" role="status">Connecting\u2026</p>
+<button id="up" hidden>Up one directory</button><p id="directory"></p>
+<table hidden><thead><tr><th>Entry</th><th>Disk usage</th></tr></thead><tbody></tbody></table>
+<p id="detail"></p>`;
+      function mountStorageExplorer(root, request) {
+        const get = (name) => root.querySelector("#" + name);
+        const stack = [{ id: 0, name: "" }];
+        let timer, revision = 0, generation, rendered;
+        const format = (bytes) => {
+          const units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+          let i = 0;
+          while (bytes >= 1e3 && i < units.length - 1) {
+            bytes /= 1e3;
+            i++;
+          }
+          return bytes.toLocaleString(void 0, { maximumSignificantDigits: 3 }) + " " + units[i];
+        };
+        function showPage(page) {
+          const key = JSON.stringify([stack, page]);
+          if (rendered === key) return;
+          rendered = key;
+          get("up").hidden = stack.length === 1;
+          get("directory").textContent = stack.slice(1).map((entry) => entry.name).join("/");
+          const body = root.querySelector("tbody");
+          body.replaceChildren();
+          root.querySelector("table").hidden = !page;
+          get("detail").textContent = "";
+          if (!page) return;
+          for (const [bytes, name, directory, child] of page.rows) {
+            const row = body.insertRow(), label = row.insertCell(), size = row.insertCell();
+            if (child !== null) {
+              const button = document.createElement("button");
+              button.textContent = name + "/";
+              button.onclick = () => {
+                stack.push({ id: child, name });
+                void refresh();
+              };
+              label.append(button);
+            } else label.textContent = name + (directory ? "/" : "");
+            size.textContent = format(bytes);
+            const meter = document.createElement("meter");
+            meter.max = Math.max(1, page.total);
+            meter.value = bytes;
+            meter.setAttribute("aria-label", "Share of directory usage");
+            size.append(meter);
+          }
+          get("detail").textContent = format(page.total) + " in this directory \xB7 Showing " + page.rows.length + " of " + page.children + " entries.";
+        }
+        async function refresh(action) {
+          clearTimeout(timer);
+          const current = ++revision;
+          if (action) get("start").disabled = get("stop").disabled = true;
+          try {
+            if (action) await request(action);
+            if (current !== revision) return;
+            const data = await request("read", stack[stack.length - 1].id);
+            if (current !== revision) return;
+            if (generation !== data.started && stack.length > 1) {
+              generation = data.started;
+              stack.splice(1);
+              return void refresh();
+            }
+            generation = data.started;
+            const active = ["running", "stopping"].includes(data.state);
+            get("root").textContent = data.cluster + " \xB7 " + data.path;
+            get("start").disabled = active;
+            get("start").textContent = data.state === "idle" ? "Start scan" : "Scan again";
+            get("stop").disabled = data.state !== "running";
+            const status = {
+              idle: "Ready to scan",
+              running: "Scanning\u2026",
+              stopping: "Stopping\u2026",
+              stopped: "Stopped",
+              failed: "Scan failed",
+              complete: "Complete"
+            }[data.state];
+            const p = data.progress;
+            get("progress").textContent = [
+              status,
+              data.started && new Date(data.started).toLocaleString(),
+              p.entries !== void 0 && p.entries.toLocaleString() + " entries \xB7 " + format(p.bytes),
+              p.skipped && p.skipped + " unreadable or vanished entries",
+              data.error
+            ].filter(Boolean).join(" \xB7 ");
+            showPage(data.page);
+            timer = setTimeout(refresh, active ? 1500 : 5e3);
+          } catch (error) {
+            if (current !== revision) return;
+            get("progress").textContent = error.message;
+            timer = setTimeout(refresh, 3e3);
+          }
+        }
+        get("start").onclick = () => {
+          stack.splice(1);
+          void refresh("start");
+        };
+        get("stop").onclick = () => {
+          void refresh("stop");
+        };
+        get("up").onclick = () => {
+          stack.pop();
+          void refresh();
+        };
+        void refresh();
+        return () => {
+          ++revision;
+          clearTimeout(timer);
+        };
+      }
+      module.exports = { explorerControls, mountStorageExplorer };
+    }
+  });
+
+  // vscode/storage-dialog.js
+  var require_storage_dialog = __commonJS({
+    "vscode/storage-dialog.js"(exports, module) {
+      "use strict";
+      var { explorerControls } = require_storage_explorer();
+      function storageDialog() {
+        return `<dialog class="sessions-dialog storage-dialog" aria-labelledby="storage-dialog-title">
+    <div class="sessions-dialog-header"><button class="sessions-dialog-close" type="button" aria-label="Close storage analysis">\xD7</button><h2 id="storage-dialog-title">Storage analysis</h2></div>
+    <div class="storage-explorer">${explorerControls}</div></dialog>`;
+      }
+      function bindStorageDialog(api, mount) {
+        const dialog = document.querySelector(".storage-dialog");
+        if (!dialog) return null;
+        let id, dispose, seq = 0;
+        const pending = /* @__PURE__ */ new Map();
+        window.addEventListener("message", ({ data }) => {
+          if (data?.type !== "storageReply" || data.id !== id) return;
+          const waiter = pending.get(data.seq);
+          if (!waiter) return;
+          pending.delete(data.seq);
+          if (data.error) waiter.reject(new Error(data.error));
+          else waiter.resolve(data.result);
+        });
+        const request = (action, page) => new Promise((resolve, reject) => {
+          pending.set(++seq, { resolve, reject });
+          api.postMessage({ type: "storageRequest", id, seq, action, page });
+        });
+        dialog.querySelector(".sessions-dialog-close").onclick = () => dialog.close();
+        dialog.addEventListener("close", () => {
+          dispose?.();
+          for (const waiter of pending.values()) waiter.reject(new Error("Closed"));
+          pending.clear();
+          api.postMessage({ type: "storageDialog", id, open: false });
+          id = void 0;
+        });
+        return (scanId) => {
+          if (dialog.open || !/^[a-f0-9]{64}$/.test(scanId)) return;
+          id = scanId;
+          dialog.showModal();
+          api.postMessage({ type: "storageDialog", id, open: true });
+          dispose = mount(dialog.querySelector(".storage-explorer"), request);
+        };
+      }
+      module.exports = { storageDialog, bindStorageDialog };
+    }
+  });
+
   // vscode/storage.js
   var require_storage = __commonJS({
     "vscode/storage.js"(exports, module) {
@@ -394,6 +560,8 @@ Showing the last known ${quota ? "quota" : "filesystem"} reading.` : ""}`) : "";
       var { escapeHtml, formatDuration } = require_format();
       var { sessionDialogEntries } = require_sessions();
       var { installFastTooltips } = require_tooltips();
+      var { mountStorageExplorer } = require_storage_explorer();
+      var { storageDialog, bindStorageDialog } = require_storage_dialog();
       var { storageRows, STORAGE_CSS } = require_storage();
       var {
         DEFAULT_WAIT_THRESHOLDS_MINUTES,
@@ -644,7 +812,7 @@ Your priority ${higher + 1} / ${values.length}${tie}`
         const widest = Math.max(0, ...nameWidths.map((width) => Number(width) || 0));
         return Math.max(0, Math.min(Math.ceil(widest), Math.floor(rowWidth) - (hasWarning ? 67 : 47)));
       }
-      function document2(title, body, freshness = {}) {
+      function document2(title, body, freshness = {}, inlineStorage = false) {
         const cryptoApi = globalThis.crypto?.getRandomValues ? globalThis.crypto : __require("node:crypto").webcrypto;
         const nonce = Array.from(
           cryptoApi.getRandomValues(new Uint8Array(16)),
@@ -653,7 +821,7 @@ Your priority ${higher + 1} / ${values.length}${tie}`
         return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--cluster-watcher-green:#16a34a}
 ${STORAGE_CSS}
-body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}.view-freshness{margin:0 0 7px;color:var(--vscode-descriptionForeground);font-size:.72em;white-space:nowrap}.meta,.muted{color:var(--vscode-descriptionForeground);font-size:.82em}.meta{margin:5px 0 9px}.job-group{margin:9px 0}.cluster-group{margin:4px 0}.job-group>summary,.cluster-group>summary{cursor:pointer;font-weight:600;font-size:11px;text-transform:none}.cluster-group>summary{margin-bottom:3px;min-width:0;position:relative;padding-left:18px;list-style:none}.cluster-group>summary::-webkit-details-marker{display:none}.cluster-disclosure{position:absolute;left:0;top:0;display:grid;place-items:center;width:14px;height:14px;pointer-events:none}.cluster-disclosure::before{content:"";width:8px;height:8px;clip-path:polygon(0 0,100% 50%,0 100%);background:currentColor}.cluster-group[open]>summary>.cluster-disclosure::before{transform:rotate(90deg)}.cluster-summary{box-sizing:border-box;display:inline-flex;flex-direction:column;gap:2px;width:100%;min-width:0;vertical-align:top}.cluster-summary-main{display:flex;align-items:center;gap:7px;min-width:0}.cluster-summary-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cluster-job-track{display:flex;flex:1 1 70px;max-width:140px;min-width:40px;height:6px;margin-left:auto;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent);cursor:help}.cluster-job-running,.cluster-job-pending{display:block;height:100%}.cluster-job-running{background:#2563eb}.cluster-job-pending{background:var(--vscode-editorError-foreground)}.card{border:1px solid var(--vscode-panel-border);border-radius:0;margin:3px 0;background:var(--vscode-sideBar-background);min-width:0}.card>summary{position:relative;padding:4px 5px;cursor:pointer;list-style:none;min-width:0}.card>summary::-webkit-details-marker{display:none}.card[open]>summary{border-bottom:1px solid var(--vscode-panel-border)}.card-summary-title{position:relative;display:flex;min-width:0}.card-summary-progress{display:flex;align-items:center;gap:5px;min-width:0}.card-summary-progress>*{flex:1 1 auto;min-width:0}.job-progress{display:flex;flex-wrap:nowrap;align-items:center;column-gap:4px;min-width:0;max-width:100%}.job-progress>.progress{flex:1 1 auto;min-width:20px}.progress-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72em}.progress-label:empty{display:none}.card-body{padding:0 8px 8px;min-width:0;container-type:inline-size}.card[open]>.card-body{padding-top:7px}@keyframes card-layout-flash{0%{border-color:var(--vscode-focusBorder);box-shadow:0 0 0 1px var(--vscode-focusBorder)}100%{border-color:var(--vscode-panel-border);box-shadow:none}}.card.layout-flash{animation:card-layout-flash .9s ease-out both}.row{display:flex;justify-content:space-between;gap:8px}.name{font-weight:600;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.badge{font-size:.72em;padding:1px 5px;border-radius:8px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.job-id{background:#4d4d4d;color:#fff;font-family:var(--vscode-editor-font-family);white-space:nowrap;cursor:copy;border-radius:0}.card-meta{min-width:0;white-space:normal;overflow-wrap:anywhere}.job-id:hover{outline:1px solid var(--vscode-focusBorder)}.job-id.copied{background:var(--cluster-watcher-green)}.job-id.ending{background:var(--vscode-editorError-foreground)}.dep-link{color:var(--vscode-textLink-foreground);text-decoration:none;font-family:var(--vscode-editor-font-family)}.dep-link:hover{text-decoration:underline}.card.flash{animation:card-layout-flash .9s ease-out both}.button.danger{background:var(--vscode-inputValidation-errorBackground,var(--vscode-editorError-foreground));color:var(--vscode-button-foreground)}.progress,.availability{height:6px;border-radius:4px;overflow:hidden}.progress{display:block;margin:6px 0 3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.progress-fill,.available,.unavailable{display:block;height:100%}.progress-fill.running{background:#2563eb}.progress-fill.failed,.progress-fill.cancelled{background:#60a5fa}.pending,.unavailable{background:var(--vscode-editorError-foreground)}.completed{background:var(--cluster-watcher-green)}.other{background:var(--vscode-descriptionForeground)}.availability-cell{display:flex;align-items:center;gap:2px;white-space:nowrap}.availability-cell>.availability{display:flex;flex:0 0 34px;margin:0;cursor:help}.availability-count{font-variant-numeric:tabular-nums;white-space:nowrap}.available{background:var(--cluster-watcher-green)}.allocated-mine{display:block;height:100%;background:#2563eb}.times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px;margin-top:6px;font-size:.72em;min-width:0}.times dt{color:var(--vscode-descriptionForeground);white-space:nowrap}.times dd{margin:0;min-width:0;white-space:normal;text-align:right}.times dd.dependency-value{overflow-wrap:anywhere}.actions{display:flex;flex-wrap:nowrap;align-items:stretch;gap:clamp(1px,calc(4cqi - 4px),6px);margin-top:8px;margin-inline:clamp(-6px,calc(20cqi - 24px),0px);min-width:0}.actions>.hold-job{margin-left:auto}.actions>.end-job{margin-left:auto}.actions>.hold-job+.end-job{margin-left:0}.actions>.compact-action{box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;padding:clamp(2px,1.5cqi,4px) clamp(0px,calc(3cqi - 3px),5px);font-size:clamp(8px,calc(6px + 2cqi),10px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.action-icon{display:block;width:11px;height:11px}.button{display:inline-block;padding:4px 7px;background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);text-decoration:none;border-radius:2px}.button.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff)}.error{color:var(--vscode-errorForeground);white-space:pre-wrap}.aggregate{opacity:.78}.welcome p{margin:8px 0}.command-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:.85em}.welcome-detail{margin-top:12px}.welcome-detail>summary{cursor:pointer}
+body{padding:0 10px 18px;color:var(--vscode-foreground);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size)}.view-freshness{margin:0 0 7px;color:var(--vscode-descriptionForeground);font-size:.72em;white-space:nowrap}.meta,.muted{color:var(--vscode-descriptionForeground);font-size:.82em}.meta{margin:5px 0 9px}.job-group{margin:9px 0}.cluster-group{margin:4px 0}.job-group>summary,.cluster-group>summary{cursor:pointer;font-weight:600;font-size:11px;text-transform:none}.cluster-group>summary{margin-bottom:3px;min-width:0;position:relative;padding-left:18px;list-style:none}.cluster-group>summary::-webkit-details-marker{display:none}.cluster-disclosure{position:absolute;left:0;top:0;display:grid;place-items:center;width:14px;height:14px;pointer-events:none}.cluster-disclosure::before{content:"";width:8px;height:8px;clip-path:polygon(0 0,100% 50%,0 100%);background:currentColor}.cluster-group[open]>summary>.cluster-disclosure::before{transform:rotate(90deg)}.cluster-summary{box-sizing:border-box;display:inline-flex;flex-direction:column;gap:2px;width:100%;min-width:0;vertical-align:top}.cluster-summary-main{display:flex;align-items:center;gap:7px;min-width:0}.cluster-summary-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cluster-job-track{display:flex;flex:1 1 70px;max-width:140px;min-width:40px;height:6px;margin-left:auto;overflow:hidden;border-radius:4px;cursor:help}.cluster-job-track,.availability.empty-gpus{background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.cluster-job-running,.cluster-job-pending{display:block;height:100%}.cluster-job-running{background:#2563eb}.cluster-job-pending{background:var(--vscode-editorError-foreground)}.card{border:1px solid var(--vscode-panel-border);border-radius:0;margin:3px 0;background:var(--vscode-sideBar-background);min-width:0}.card>summary{position:relative;padding:4px 5px;cursor:pointer;list-style:none;min-width:0}.card>summary::-webkit-details-marker{display:none}.card[open]>summary{border-bottom:1px solid var(--vscode-panel-border)}.card-summary-title{position:relative;display:flex;min-width:0}.card-summary-progress{display:flex;align-items:center;gap:5px;min-width:0}.card-summary-progress>*{flex:1 1 auto;min-width:0}.job-progress{display:flex;flex-wrap:nowrap;align-items:center;column-gap:4px;min-width:0;max-width:100%}.job-progress>.progress{flex:1 1 auto;min-width:20px}.progress-label{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72em}.progress-label:empty{display:none}.card-body{padding:0 8px 8px;min-width:0;container-type:inline-size}.card[open]>.card-body{padding-top:7px}@keyframes card-layout-flash{0%{border-color:var(--vscode-focusBorder);box-shadow:0 0 0 1px var(--vscode-focusBorder)}100%{border-color:var(--vscode-panel-border);box-shadow:none}}.card.layout-flash{animation:card-layout-flash .9s ease-out both}.row{display:flex;justify-content:space-between;gap:8px}.name{font-weight:600;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}.badge{font-size:.72em;padding:1px 5px;border-radius:8px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}.job-id{background:#4d4d4d;color:#fff;font-family:var(--vscode-editor-font-family);white-space:nowrap;cursor:copy;border-radius:0}.card-meta{min-width:0;white-space:normal;overflow-wrap:anywhere}.job-id:hover{outline:1px solid var(--vscode-focusBorder)}.job-id.copied{background:var(--cluster-watcher-green)}.job-id.ending{background:var(--vscode-editorError-foreground)}.dep-link{color:var(--vscode-textLink-foreground);text-decoration:none;font-family:var(--vscode-editor-font-family)}.dep-link:hover{text-decoration:underline}.card.flash{animation:card-layout-flash .9s ease-out both}.button.danger{background:var(--vscode-inputValidation-errorBackground,var(--vscode-editorError-foreground));color:var(--vscode-button-foreground)}.progress,.availability{height:6px;border-radius:4px;overflow:hidden}.progress{display:block;margin:6px 0 3px;background:color-mix(in srgb,var(--vscode-foreground) 18%,transparent)}.progress-fill,.available,.unavailable{display:block;height:100%}.progress-fill.running{background:#2563eb}.progress-fill.failed,.progress-fill.cancelled{background:#60a5fa}.pending,.unavailable{background:var(--vscode-editorError-foreground)}.completed{background:var(--cluster-watcher-green)}.other{background:var(--vscode-descriptionForeground)}.availability-cell{display:flex;align-items:center;gap:2px;white-space:nowrap}.availability-cell>.availability{display:flex;flex:0 0 34px;margin:0;cursor:help}.availability-count{font-variant-numeric:tabular-nums;white-space:nowrap}.available{background:var(--cluster-watcher-green)}.allocated-mine{display:block;height:100%;background:#2563eb}.times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 4px;margin-top:6px;font-size:.72em;min-width:0}.times dt{color:var(--vscode-descriptionForeground);white-space:nowrap}.times dd{margin:0;min-width:0;white-space:normal;text-align:right}.times dd.dependency-value{overflow-wrap:anywhere}.actions{display:flex;flex-wrap:nowrap;align-items:stretch;gap:clamp(1px,calc(4cqi - 4px),6px);margin-top:8px;margin-inline:clamp(-6px,calc(20cqi - 24px),0px);min-width:0}.actions>.hold-job{margin-left:auto}.actions>.end-job{margin-left:auto}.actions>.hold-job+.end-job{margin-left:0}.actions>.compact-action{box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;padding:clamp(2px,1.5cqi,4px) clamp(0px,calc(3cqi - 3px),5px);font-size:clamp(8px,calc(6px + 2cqi),10px);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}.action-icon{display:block;width:11px;height:11px}.button{display:inline-block;padding:4px 7px;background:var(--vscode-button-background,#0e639c);color:var(--vscode-button-foreground,#fff);text-decoration:none;border-radius:2px}.button.secondary{background:var(--vscode-button-secondaryBackground,#3a3d41);color:var(--vscode-button-secondaryForeground,#fff)}.error{color:var(--vscode-errorForeground);white-space:pre-wrap}.aggregate{opacity:.78}.welcome p{margin:8px 0}.command-line{white-space:pre-wrap;overflow-wrap:anywhere;padding:6px;background:var(--vscode-textCodeBlock-background);font-family:var(--vscode-editor-font-family);font-size:.85em}.welcome-detail{margin-top:12px}.welcome-detail>summary{cursor:pointer}
 .card-summary-progress>.summary-archive-action{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:2px 3px;line-height:1.4}
 .cluster-job-running{background:#2563eb}.cluster-job-pending{background:#dc2626}.cluster-job-depending{display:block;height:100%;background:#6b1026}.cluster-job-held{display:block;height:100%;background:#eab308}.cluster-job-failed-dependency{display:block;height:100%;background:#c4c4c4}
 .cluster-job-track>button{appearance:none;box-sizing:border-box;display:block;align-self:stretch;flex:0 1 auto;height:auto;min-height:0;min-width:5px;margin:0;padding:0;border:0;border-radius:0;line-height:0;cursor:pointer}.cluster-job-track>button:hover,.cluster-job-track>button:focus-visible{box-shadow:inset 0 0 0 1px #fff}
@@ -696,6 +864,7 @@ button.button{border:0;font:inherit;cursor:pointer}
 .cluster-group+.cluster-group{border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 35%,transparent);padding-top:4px}
 
 .sessions-dialog{box-sizing:border-box;width:calc(100vw - 16px);max-width:none;inset:50% auto auto 50%;transform:translate(-50%,-50%);margin:0;height:fit-content;min-height:0;max-height:calc(100vh - 8px);overflow:auto;padding:4px 8px;border:1px solid var(--vscode-panel-border);border-left:6px solid #000;border-right:6px solid #000;border-radius:6px;background:var(--vscode-editorWidget-background,var(--vscode-sideBar-background));color:var(--vscode-descriptionForeground);font-size:.82em;box-shadow:0 8px 28px #0008}html:has(.sessions-dialog[open]){overflow:hidden}.sessions-dialog::backdrop{background:#0009}.sessions-dialog-header{display:flex;align-items:center;gap:8px;margin-bottom:4px}.sessions-dialog h2{margin:0;font-size:1em}.sessions-dialog-close{padding:0 2px;border:0;background:none;color:inherit;font:inherit;font-size:1.6em;cursor:pointer}.sessions-dialog-text{margin:0;padding:6px 0;border-top:1px solid color-mix(in srgb,var(--vscode-foreground) 35%,transparent);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;user-select:text;font:inherit;line-height:1.5}.sessions-dialog-text:last-of-type{padding-bottom:0}
+.storage-explorer{overflow-wrap:anywhere}.storage-explorer button{font:inherit;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);border:0;padding:3px 6px;cursor:pointer}.storage-explorer button:disabled{opacity:.55;cursor:default}.storage-explorer table{width:100%;border-collapse:collapse}.storage-explorer th,.storage-explorer td{padding:3px 0;border-bottom:1px solid var(--vscode-panel-border);text-align:left}.storage-explorer th:last-child,.storage-explorer td:last-child{text-align:right}.storage-explorer td button{background:none;color:var(--vscode-textLink-foreground);text-align:left;overflow-wrap:anywhere}.storage-explorer meter{width:4ch;margin-left:3px}
 </style></head><body>${body}${freshnessView(freshness.updatedAt)}<script nonce="${nonce}">
 (() => {
   const api = acquireVsCodeApi();
@@ -717,6 +886,7 @@ button.button{border:0;font:inherit;cursor:pointer}
   };
   alignClusterJobBars();
   window.addEventListener('resize', alignClusterJobBars);
+  const openStorageDialog = ${inlineStorage ? `(${bindStorageDialog.toString()})(api, ${mountStorageExplorer.toString()})` : "null"};
   const sessionsDialog = document.querySelector('.sessions-dialog');
   if (sessionsDialog) {
     const saveDialogState = (open) => {
@@ -893,7 +1063,8 @@ button.button{border:0;font:inherit;cursor:pointer}
     rememberScroll(movesJob ? button.closest('[data-job-ref]') : undefined);
     let args = [];
     try { args = JSON.parse(button.dataset.args || '[]'); } catch (_error) { args = []; }
-    api.postMessage({ type: 'command', command: button.dataset.command, args });
+    if (openStorageDialog && button.dataset.command === 'clusterWatcher.storageAnalysis') openStorageDialog(args[0]);
+    else api.postMessage({ type: 'command', command: button.dataset.command, args });
   });
   const remember = (details) => api.postMessage({ type: 'disclosure', key: details.dataset.disclosureKey, open: details.open });
   document.querySelectorAll('details[data-disclosure-key]').forEach((details) => {
@@ -1313,6 +1484,9 @@ ${job.refresh_error}` : "";
         const tflops = profile.fp16_bf16_tensor_tflops == null ? "\u2014" : escapeHtml(profile.fp16_bf16_tensor_tflops);
         return `<span class="gpu-model" data-fast-tooltip="${escapeHtml(fullGpuName)}" aria-label="${escapeHtml(fullGpuName)}">${escapeHtml(compactGpuName(fullGpuName))}</span> \xB7 ${vram} \xB7 ${tflops} TFLOPS/s \xB7 ${thread}`;
       }
+      function emptyGpuBar() {
+        return '<div class="availability-cell"><div class="availability empty-gpus" tabindex="0" role="img" aria-label="No GPUs" data-fast-tooltip="No GPUs"></div><span class="availability-count" title="0 GPUs">0 GPUs</span></div>';
+      }
       function availabilityBar(idle, total, title, kind, owned = 0, partial = 0, redTitle = "") {
         const free = Math.max(0, Math.min(total, Number(idle) || 0));
         const unavailable = Math.max(0, total - free);
@@ -1338,7 +1512,7 @@ ${job.refresh_error}` : "";
         const nodeCounts = nodeAvailabilityCounts(partition);
         const countWidth = Math.max("Fairshare".length, `${gpuTotal} GPUs`.length, `${nodeCounts.total} nodes`.length);
         const priority = scheduler === "condor" ? condorPoolShare(condorPriority) : partitionFairShare(partition.fair_share, shareError);
-        return `<article class="card partition-card${partition.aggregate ? " aggregate" : ""}" data-partition="${escapeHtml(partition.name)}" tabindex="0" aria-label="${escapeHtml(name)} partition" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${clusterJobRatio(partition.user_jobs, cluster, partition.user_gpu_hours, partition.name)}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${launchability ? `<div class="partition-waits">${launchability}</div>` : ""}${priority}<div class="partition-availability">${availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition), "GPUs", partition.gpus?.allocated_to_user, 0, gpuAvailabilityTitle(partition, true))}</div><div class="partition-availability">${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition), "nodes", partition.user_nodes?.full, partition.user_nodes?.partial, availabilityTitle(partition, true))}</div></article>`;
+        return `<article class="card partition-card${partition.aggregate ? " aggregate" : ""}" data-partition="${escapeHtml(partition.name)}" tabindex="0" aria-label="${escapeHtml(name)} partition" style="--availability-count-width:${countWidth}ch"><div class="card-summary-title partition-title"><span class="name">${escapeHtml(name)}</span>${clusterJobRatio(partition.user_jobs, cluster, partition.user_gpu_hours, partition.name)}</div><div class="muted partition-specs">${partitionSpecs(partition, profile)}</div>${launchability ? `<div class="partition-waits">${launchability}</div>` : ""}${priority}<div class="partition-availability">${partition.gpus?.total === 0 ? emptyGpuBar() : availabilityBar(idleGpus, gpuTotal, gpuAvailabilityTitle(partition), "GPUs", partition.gpus?.allocated_to_user, 0, gpuAvailabilityTitle(partition, true))}</div><div class="partition-availability">${availabilityBar(nodeCounts.idle, nodeCounts.total, availabilityTitle(partition), "nodes", partition.user_nodes?.full, partition.user_nodes?.partial, availabilityTitle(partition, true))}</div></article>`;
       }
       function unknownAvailabilityBar(kind, total) {
         const count = total == null ? "?" : Math.max(0, Number(total) || 0);
@@ -1358,7 +1532,7 @@ ${job.refresh_error}` : "";
         if (profile.vram_gb != null) specs.push(`<span class="vram-spec" data-fast-tooltip="VRAM: ${escapeHtml(profile.vram_gb)} GB">${escapeHtml(profile.vram_gb)} GB</span>`);
         if (profile.fp16_bf16_tensor_tflops != null) specs.push(`${escapeHtml(profile.fp16_bf16_tensor_tflops)} TFLOPS/s`);
         if (hardware.cpu_threads != null) specs.push(`<span class="thread-spec" data-fast-tooltip="CPU threads: ${escapeHtml(hardware.cpu_threads)}">${escapeHtml(Number(hardware.cpu_threads).toLocaleString())} threads</span>`);
-        return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" tabindex="0" aria-label="${escapeHtml(name)} host" style="--availability-count-width:9ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${clusterJobRatio(member.user_jobs || { running: member.running }, cluster, member.user_gpu_hours, name)}</div><div class="muted partition-specs">${specs.join(" \xB7 ")}</div><div class="muted partition-specs">Direct SSH \xB7 fair share not applicable</div><div class="partition-availability">${unknownAvailabilityBar("GPUs", hardware.gpu_count)}</div><div class="partition-availability">${unknownAvailabilityBar("nodes", 1)}</div></article>`;
+        return `<article class="card partition-card direct-member-card" data-partition="${escapeHtml(name)}" tabindex="0" aria-label="${escapeHtml(name)} host" style="--availability-count-width:9ch"><div class="card-summary-title partition-title"><span class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>${clusterJobRatio(member.user_jobs || { running: member.running }, cluster, member.user_gpu_hours, name)}</div><div class="muted partition-specs">${specs.join(" \xB7 ")}</div><div class="muted partition-specs">Direct SSH \xB7 fair share not applicable</div><div class="partition-availability">${hardware.gpu_count === 0 ? emptyGpuBar() : unknownAvailabilityBar("GPUs", hardware.gpu_count)}</div><div class="partition-availability">${unknownAvailabilityBar("nodes", 1)}</div></article>`;
       }
       function condorPoolShare(rows) {
         if (!Array.isArray(rows) || !rows.length) return '<div class="muted">Pool share unavailable</div>';
@@ -1511,7 +1685,7 @@ Refresh has failed for over 3 minutes.`;
         }
         const content = clusters.join("") || "<p>No clusters returned.</p>";
         const body = serverNotices(server) + content + '<hr class="cluster-service-separator">' + clusterFooter(server.service, server.sessions, freshness.updatedAt);
-        return document2("Cluster Status", body);
+        return document2("Cluster Status", body + (server.inlineStorage ? storageDialog() : ""), {}, server.inlineStorage);
       }
       module.exports = { DEFAULT_DATE_FORMAT, availabilityStateLabel, availabilityTitle, clusterWarningSeverity, clusterLabelColumnWidth, compactGpuName, gpuAvailabilityTitle, localTime, setDateFormat, progressSpec, progressView, commandAttributes, commandButtonAttributes, dependencyStatus, escapeHtml, hasFailedDependency, isFailureGroup, jobGroup, jobRef, launchabilityStrip, metadataSameLine, openAttribute, parseDependency, relativeJobPriority, formatDuration, jobKey, lifecycle, renderJobs, renderJobsApiDisabled, renderLoading, renderMessage, renderStatus, renderWelcome, stateGroup, viewFreshness, waitCell };
     }

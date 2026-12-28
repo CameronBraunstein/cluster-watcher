@@ -193,13 +193,11 @@ test('extension runs beside the workspace so remote sessions remain reusable', (
   const extensionSource = readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8')
     + readFileSync(path.join(__dirname, '..', 'service-controller.js'), 'utf8');
   assert.match(extensionSource, /this\.view\.description = undefined/);
-  assert.match(extensionSource, /renderStatus\(this\.payload, this\.disclosures, this\.freshness\(\), server\)/);
   assert.doesNotMatch(extensionSource, /renderServerStatus|ServerSidebarProvider|clusterWatcher\.server/);
   assert.match(extensionSource, /new ClusterStatusStatePublisher\(statusProvider, offlineStatusProvider\)/);
   assert.match(extensionSource, /registerWebviewViewProvider\('clusterWatcher\.jobsOffline', offlineJobsProvider\)/);
   assert.match(extensionSource, /registerWebviewViewProvider\('clusterWatcher\.statusOffline', offlineStatusProvider\)/);
   assert.match(extensionSource, /setContext', 'clusterWatcher\.serviceAvailable', available/);
-  assert.match(extensionSource, /view\.onDidDispose\(\(\) => \{\s*if \(this\.view === view\) this\.view = undefined;\s*this\.sessionDialogOpen = false;\s*\}\)/);
   assert.match(extensionSource, /coordinator\.refreshJobs\(\)/);
   assert.match(extensionSource, /coordinator\.refreshStatus\(\)/);
   assert.match(extensionSource, /Promise\.all\(\[coordinator\.refreshStatus\(\), coordinator\.refreshServer\(\)\]\)/);

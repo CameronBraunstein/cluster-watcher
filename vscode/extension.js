@@ -23,7 +23,7 @@ let backendManager;
 
 /** The only commands a webview button may ask the extension to run. */
 const WEBVIEW_COMMANDS = new Set([
-  'clusterWatcher.storageAnalysis', 'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript',
+  'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript',
   'clusterWatcher.cancelJob', 'clusterWatcher.holdJob',
   'clusterWatcher.startService', 'clusterWatcher.runSetup', 'clusterWatcher.editConfig', 'clusterWatcher.openSettings',
   'clusterWatcher.stopService', 'clusterWatcher.openDashboard', 'clusterWatcher.copyServiceCommand',
@@ -69,7 +69,8 @@ async function reportStartError(error) {
 
 /** Present one generated sidebar document and retain it across visibility changes. */
 class SidebarProvider {
-  constructor(kind) {
+  constructor(kind, storageClient) {
+    this.storageClient = storageClient;
     this.kind = kind;
     this.view = undefined;
     /** Service lifecycle and SSH inventory rendered by live or offline Cluster Status. */
@@ -93,14 +94,16 @@ class SidebarProvider {
   resolveWebviewView(view) {
     this.view = view;
     view.onDidDispose(() => {
-      if (this.view === view) this.view = undefined;
+      if (this.view !== view) return;
+      this.view = undefined;
       this.sessionDialogOpen = false;
+      this.analysis = undefined;
     });
     // Freshness is rendered below the native heading, not beside its title.
     this.view.description = undefined;
     // Command URIs stay disabled: buttons post a message and receive() enforces WEBVIEW_COMMANDS.
     view.webview.options = { enableScripts: true };
-    view.webview.onDidReceiveMessage((message) => this.receive(message));
+    view.webview.onDidReceiveMessage((message) => { if (this.view === view) return this.receive(message); });
     if (this.loadingState || (!this.hasSuccessfulData && !this.errorState)) {
       view.webview.html = renderLoading(this.title(), this.freshness(), !this.loadingState, this.server);
     } else if (this.errorState?.kind === 'offline') {
@@ -139,6 +142,16 @@ class SidebarProvider {
     } else if (this.kind === 'status' && message?.type === 'sessionsDialog' && typeof message.open === 'boolean') {
       this.sessionDialogOpen = message.open;
       if (!message.open) this.renderCurrent();
+    } else if (this.storageClient && message?.type === 'storageDialog') {
+      if (message.open === true && /^[a-f0-9]{64}$/.test(message.id)
+          && this.payload?.clusters?.some(cluster => cluster.storage?.some(row => row.analysis_id === message.id))) {
+        this.analysis = { id: message.id, endpoint: this.storageClient.url('').href };
+      } else if (message.open === false && this.analysis?.id === message.id) {
+        this.analysis = undefined;
+        this.renderCurrent();
+      }
+    } else if (this.storageClient && message?.type === 'storageRequest') {
+      return this.storageRequest(message);
     } else if (message?.type === 'copy' && typeof message.text === 'string') {
       void vscode.env.clipboard.writeText(message.text).then(
         () => vscode.window.setStatusBarMessage(`Copied job ID ${message.text}`, 2500),
@@ -161,6 +174,26 @@ class SidebarProvider {
       const target = message.partition ? `Partition ${message.partition} on ${message.cluster}` : `Cluster ${message.cluster}`;
       vscode.window.showInformationMessage(`${target} is unavailable in Cluster Status.`);
     }
+  }
+
+  /** Proxy only the current dialog's scan reads and explicit start/stop actions. */
+  async storageRequest({ seq, id, action, page }) {
+    const view = this.view;
+    const analysis = this.analysis;
+    if (!view || !Number.isSafeInteger(seq)) return;
+    const reply = { type: 'storageReply', id, seq };
+    try {
+      if (!analysis || id !== analysis.id || this.storageClient.url('').href !== analysis.endpoint) {
+        throw new Error('Storage has changed. Close the dialog and reopen the storage circle.');
+      }
+      const path = '/api/v1/storage-analysis/' + id;
+      if (action === 'read' && Number.isSafeInteger(page) && page >= 0) {
+        reply.result = await this.storageClient.get(path + '?page=' + page);
+      } else if (action === 'start' || action === 'stop') {
+        reply.result = await this.storageClient.post(path + '/' + action);
+      } else throw new Error('Invalid storage request.');
+    } catch (error) { reply.error = error.message; }
+    if (this.view === view && this.analysis === analysis) await view.webview.postMessage(reply);
   }
 
   title() {
@@ -233,7 +266,7 @@ class SidebarProvider {
     ]);
     if (renderKey(next) === renderKey(this.server)) return;
     this.server = next;
-    if (this.kind !== 'status' || !this.view || this.sessionDialogOpen) return;
+    if (this.kind !== 'status' || !this.view || this.sessionDialogOpen || this.analysis) return;
     if (this.loadingState || (!this.hasSuccessfulData && !this.errorState)) {
       this.view.webview.html = renderLoading(this.title(), this.freshness(), !this.loadingState, this.server);
     } else if (this.errorState?.kind === 'offline') {
@@ -243,6 +276,7 @@ class SidebarProvider {
 
   /** Clear data associated with the previous service before loading another. */
   resetEndpoint() {
+    this.analysis = undefined;
     this.payload = undefined;
     this.hasSuccessfulData = false;
     this.showingData = false;
@@ -259,7 +293,7 @@ class SidebarProvider {
     this.loadingState = true;
     this.errorState = undefined;
     this.showingData = false;
-    if (this.view && !this.sessionDialogOpen) this.view.webview.html = renderLoading(this.title(), this.freshness(), false, this.server);
+    if (this.view && !this.sessionDialogOpen && !this.analysis) this.view.webview.html = renderLoading(this.title(), this.freshness(), false, this.server);
   }
 
   /** Redraw the current Cluster Status state after its session dialog closes. */
@@ -273,11 +307,11 @@ class SidebarProvider {
   }
 
   render() {
-    if (!this.view || !this.payload || this.sessionDialogOpen) return;
+    if (!this.view || !this.payload || this.sessionDialogOpen || this.analysis) return;
     this.showingData = true;
     const server = this.errorState?.kind === 'refresh'
       ? { ...this.server, refreshError: this.errorState.detail } : this.server;
-    this.view.webview.html = renderStatus(this.payload, this.disclosures, this.freshness(), server);
+    this.view.webview.html = renderStatus(this.payload, this.disclosures, this.freshness(), { ...server, inlineStorage: Boolean(this.storageClient) });
   }
 
   /** Keep the last status visible when only its next API response is slow. */
@@ -292,7 +326,7 @@ class SidebarProvider {
     this.showingData = false;
     const detail = error instanceof Error ? error.message : String(error);
     this.errorState = { kind: 'offline', detail };
-    if (!this.view || this.sessionDialogOpen) return;
+    if (!this.view || this.sessionDialogOpen || this.analysis) return;
     this.view.webview.html = renderWelcome(this.title(), detail, this.freshness(), this.server);
   }
 
@@ -660,7 +694,7 @@ function activate(context) {
   let tunnelManager;
   const client = new BackendClient(() => tunnelManager?.active?.url || configuration().backendUrl);
   const jobsProvider = new JobsSidebarProvider(context.globalState);
-  const statusProvider = new SidebarProvider('status');
+  const statusProvider = new SidebarProvider('status', client);
   const offlineJobsProvider = new OfflineSidebarProvider('jobs');
   const offlineStatusProvider = new OfflineSidebarProvider('status');
   const statusStatePublisher = new ClusterStatusStatePublisher(statusProvider, offlineStatusProvider);
@@ -724,10 +758,6 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.refreshJobsBusy', refreshJobsWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatus', refreshStatusWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatusBusy', refreshStatusWithFeedback),
-    vscode.commands.registerCommand('clusterWatcher.storageAnalysis', (id) => {
-      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return;
-      return vscode.env.openExternal(vscode.Uri.parse(client.url('storage-analysis?id=' + id).href));
-    }),
     vscode.commands.registerCommand('clusterWatcher.openDashboard', () => vscode.env.openExternal(vscode.Uri.parse(tunnelManager.active?.url || configuration().backendUrl))),
     vscode.commands.registerCommand('clusterWatcher.archiveJob', async (key) => {
       if (!await jobsProvider.archive(String(key))) vscode.window.showWarningMessage('That job is no longer available to archive.');

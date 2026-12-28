@@ -1798,12 +1798,13 @@ test('blue node tooltip omits zero categories and zero-sized segments are absent
     const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu',
       gpus: { total: 0 }, node_states: { MIXED: 2 }, user_nodes: { full, partial },
     }] }] });
-    const bars = [...html.matchAll(/<div class="availability"([^>]*)>(.*?)<\/div>/gs)];
+    const bars = [...html.matchAll(/<div class="availability(?: empty-gpus)?"([^>]*)>(.*?)<\/div>/gs)];
     const nodes = bars[1][2];
     assert.match(nodes, /class="allocated-mine" style="width:100%"/);
     assert.equal(/data-fast-tooltip="([^"]*)"/.exec(nodes)[1], label);
     assert.equal((nodes.match(/<span /g) || []).length, 1);
-    assert.match(bars[0][2], /data-fast-tooltip="No capacity reported"/);
+    assert.match(bars[0][1], /data-fast-tooltip="No GPUs"/);
+    assert.equal(bars[0][2], '');
   }
   const html = renderStatus({ clusters: [{ name: 'inf', partitions: [{ name: 'gpu',
     gpus: { total: 4, schedulable_idle: 4 }, node_states: { IDLE: 1 }, user_nodes: { full: 0, partial: 0 },
@@ -1846,7 +1847,7 @@ test('red node breakdown excludes personal and idle nodes and omits zero counts'
     RESERVED: 1, DOWN: 1, DRAINED: 0 }, user_nodes: { full: 2, partial: 1 },
     user_node_states: { MIXED: 1, ALLOCATED: 2 }, gpus: { total: 0 } };
   const html = renderStatus({ clusters: [{ name: 'inf', partitions: [partition] }] });
-  const nodes = [...html.matchAll(/<div class="availability"[^>]*>(.*?)<\/div>/gs)][1][1];
+  const nodes = [...html.matchAll(/<div class="availability(?: empty-gpus)?"[^>]*>(.*?)<\/div>/gs)][1][1];
   const red = /class="unavailable"[^>]*data-fast-tooltip="([^"]*)"/.exec(nodes)[1];
   assert.equal(red, '2 mixed, 1 reserved, 1 down');
   assert.doesNotMatch(red, /0 |idle|allocated|drained/);
@@ -1860,4 +1861,27 @@ test('red node breakdown excludes personal and idle nodes and omits zero counts'
   assert.equal(availabilityTitle({ node_states: { IDLE: 2, DOWN: 0 }, available: false }, true), '2 partition unavailable');
   assert.equal(availabilityTitle({ reported_nodes: 3 }, true), '3 unknown');
   assert.equal(availabilityTitle({ node_states: { MIXED: 4 }, user_nodes: { partial: 2 } }, true), '2 unknown');
+});
+
+test('zero GPUs uses the empty job-track color, while fully occupied and unknown GPUs remain distinct', () => {
+  const snapshot = { clusters: [
+    { name: 'slurm', partitions: [
+      { name: 'cpu', gpus: { total: 0 } },
+      { name: 'busy', gpus: { total: 2, allocated: 2 } },
+    ] },
+    { name: 'workstations', scheduler: 'direct', direct_members: [
+      { name: 'cpu-only', hardware: { gpu_count: 0 } }, { name: 'unknown' },
+    ] },
+  ] };
+  const html = renderStatus(snapshot);
+  const card = name => html.split('data-partition="' + name + '"')[1].split('</article>')[0];
+  assert.match(html, /\.cluster-job-track,\.availability\.empty-gpus\{background:/);
+  for (const name of ['cpu', 'cpu-only']) {
+    assert.match(card(name), /class="availability empty-gpus"[^>]+aria-label="No GPUs"[^>]*><\/div>/);
+    assert.match(card(name), />0 GPUs<\/span>/);
+  }
+  assert.doesNotMatch(card('busy'), /empty-gpus/);
+  assert.match(card('busy'), /class="unavailable" style="width:100%"/);
+  assert.match(card('unknown'), /\? GPUs/);
+  assert.doesNotMatch(card('unknown'), /empty-gpus/);
 });

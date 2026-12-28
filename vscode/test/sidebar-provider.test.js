@@ -114,3 +114,42 @@ test('partition navigation retains its scope while My Jobs is still loading', as
     provider.view = undefined;
   }
 });
+
+test('storage drill-down stays in the sidebar across refreshes and closes without stopping the scan', async () => {
+  const calls = [], replies = [];
+  let endpoint = 'http://127.0.0.1:8123/';
+  const client = {
+    url: () => new URL(endpoint),
+    get: async path => { calls.push(path); return { state: 'running' }; },
+    post: async path => { calls.push(path); return {}; },
+  };
+  const provider = new (sidebarProviderClass())('status', client);
+  const id = 'a'.repeat(64);
+  const view = { webview: { onDidReceiveMessage() {}, postMessage: reply => replies.push(reply) }, onDidDispose() {} };
+  const payload = { clusters: [{ name: 'test', storage: [{ path: '/scratch', analysis_id: id }] }] };
+  provider.update(payload);
+  provider.resolveWebviewView(view);
+  const html = view.webview.html;
+  assert.match(html, /<dialog class="sessions-dialog storage-dialog"/);
+  const open = () => provider.receive({ type: 'storageDialog', id, open: true });
+  const request = (action, page = 0) => provider.receive({ type: 'storageRequest', id, seq: 1, action, page });
+  open();
+  await request('start');
+  await request('read', 7);
+  assert.deepEqual(replies.at(-1).result, { state: 'running' });
+  assert.deepEqual(calls, ['/api/v1/storage-analysis/' + id + '/start', '/api/v1/storage-analysis/' + id + '?page=7']);
+  provider.update({ ...payload, generated_at: '2026-01-02T03:04:05Z' });
+  assert.equal(view.webview.html, html);
+  provider.receive({ type: 'storageDialog', id, open: false });
+  assert.notEqual(view.webview.html, html);
+  assert.equal(calls.length, 2);
+  await request('stop');
+  assert.match(replies.at(-1).error, /Close the dialog/);
+  open();
+  await request('stop');
+  assert.equal(calls.at(-1), '/api/v1/storage-analysis/' + id + '/stop');
+  endpoint = 'http://127.0.0.1:8222/';
+  await request('start');
+  assert.match(replies.at(-1).error, /Close the dialog/);
+  assert.equal(calls.length, 3);
+});
