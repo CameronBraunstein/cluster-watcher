@@ -16,9 +16,11 @@ main>details{min-width:0;border:1px solid #454545;border-radius:4px;background:#
 main>details>summary{padding:8px 10px;font-size:15px;font-weight:600;cursor:pointer}
 main>details[open]>summary{border-bottom:1px solid #454545}
 iframe{display:block;width:100%;height:150px;border:0;background:#252526}
-#browser-dialog,#config-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid #555;border-radius:5px;background:#252526;color:#ccc}
-#browser-dialog::backdrop,#config-dialog::backdrop{background:#0009}
+#browser-dialog,#config-dialog,#analysis-dialog{box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 24px);border:1px solid #555;border-radius:5px;background:#252526;color:#ccc}
+#browser-dialog::backdrop,#config-dialog::backdrop,#analysis-dialog::backdrop{background:#0009}
 #browser-dialog header{margin-bottom:8px}
+#analysis-dialog iframe{height:min(68vh,750px)}
+#analysis-close{display:block;margin-left:auto}
 #browser-dialog-title{font-size:15px}
 #browser-dialog-body{max-height:70vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace}
 #config-dialog{width:min(980px,calc(100vw - 24px))}
@@ -38,6 +40,7 @@ iframe{display:block;width:100%;height:150px;border:0;background:#252526}
   <details id="status-pane" open><summary>Cluster Status</summary><iframe id="status-frame" title="Cluster Status"></iframe></details>
   <details id="jobs-pane" open><summary>My Jobs</summary><iframe id="jobs-frame" title="My Jobs"></iframe></details>
 </main>
+<dialog id="analysis-dialog" aria-label="Storage analysis"><button id="analysis-close" type="button">Close</button><iframe title="Storage analysis"></iframe></dialog>
 <dialog id="browser-dialog" aria-labelledby="browser-dialog-title"><header><h2 id="browser-dialog-title"></h2><button id="browser-dialog-close" type="button">Close</button></header><pre id="browser-dialog-body"></pre></dialog>
 <dialog id="config-dialog" aria-labelledby="config-title"><header><h2 id="config-title">Configure clusters</h2><button id="config-close" type="button">Close</button></header><p id="config-path"></p><textarea id="config-text" spellcheck="false" aria-label="clusters.toml content"></textarea><p id="config-feedback" role="status"></p><div id="config-actions"><button id="config-reload" type="button">Reload from disk</button><button id="config-save" type="button">Save</button></div></dialog>
 </body></html>

@@ -197,3 +197,11 @@ test('quota overage uses three significant digits, keeps tooltip compact, and re
   assert.match(recovered, /class="storage-value">27.0 GB free/);
   assert.doesNotMatch(recovered, /storage-over|Quota exceeded|❗/);
 });
+
+test('only a configured analysis circle opens a scan and only its text owns the capacity tooltip', () => {
+  const id = 'a'.repeat(64);
+  const html = storageRows([{ ...row, analysis_id: id }]);
+  assert.match(html, /<button[^>]+aria-label="Analyze disk usage for \/scratch\/project"[^>]+data-command="clusterWatcher.storageAnalysis"/);
+  assert.ok(html.indexOf('</button>') < html.indexOf('data-fast-tooltip='));
+  assert.doesNotMatch(storageRows([row, { ...row, analysis_id: '../etc' }]), /data-command=/);
+});

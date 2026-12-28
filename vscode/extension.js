@@ -23,7 +23,7 @@ let backendManager;
 
 /** The only commands a webview button may ask the extension to run. */
 const WEBVIEW_COMMANDS = new Set([
-  'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript',
+  'clusterWatcher.storageAnalysis', 'clusterWatcher.archiveJob', 'clusterWatcher.restoreJob', 'clusterWatcher.openLog', 'clusterWatcher.openScript',
   'clusterWatcher.cancelJob', 'clusterWatcher.holdJob',
   'clusterWatcher.startService', 'clusterWatcher.runSetup', 'clusterWatcher.editConfig', 'clusterWatcher.openSettings',
   'clusterWatcher.stopService', 'clusterWatcher.openDashboard', 'clusterWatcher.copyServiceCommand',
@@ -724,6 +724,10 @@ function activate(context) {
     vscode.commands.registerCommand('clusterWatcher.refreshJobsBusy', refreshJobsWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatus', refreshStatusWithFeedback),
     vscode.commands.registerCommand('clusterWatcher.refreshStatusBusy', refreshStatusWithFeedback),
+    vscode.commands.registerCommand('clusterWatcher.storageAnalysis', (id) => {
+      if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return;
+      return vscode.env.openExternal(vscode.Uri.parse(client.url('storage-analysis?id=' + id).href));
+    }),
     vscode.commands.registerCommand('clusterWatcher.openDashboard', () => vscode.env.openExternal(vscode.Uri.parse(tunnelManager.active?.url || configuration().backendUrl))),
     vscode.commands.registerCommand('clusterWatcher.archiveJob', async (key) => {
       if (!await jobsProvider.archive(String(key))) vscode.window.showWarningMessage('That job is no longer available to archive.');

@@ -66,20 +66,25 @@ function storageRows(rows = []) {
     const warningText = row.error ? escapeHtml(`Storage refresh failed: ${String(row.error)}${known ? `\nShowing the last known ${quota ? 'quota' : 'filesystem'} reading.` : ''}`) : '';
     const warning = warningText ? `<span class="storage-warning" tabindex="0" role="img" aria-label="${warningText}" data-fast-tooltip="${warningText}">⚠</span>` : '';
     const nameLabel = name ? `<span class="storage-name">${escapeHtml(name)}</span>` : '';
-    return `<span class="storage-row${row.stale ? ' storage-stale' : ''}" data-storage="${escapeHtml(row.path)}" tabindex="0" ${semantics} aria-label="${accessibleTitle}" data-fast-tooltip="${title}">${indicator}${nameLabel}<span class="storage-value">${value}</span>${warning}</span>`;
+    const scan = /^[a-f0-9]{64}$/.test(row.analysis_id || '')
+      ? `<button type="button" class="storage-scan" aria-label="Analyze disk usage for ${escapeHtml(row.path)}" data-command="clusterWatcher.storageAnalysis" data-args="${escapeHtml(JSON.stringify([row.analysis_id]))}">${indicator}</button>`
+      : indicator;
+    return `<span class="storage-row${row.stale ? ' storage-stale' : ''}">${scan}<span class="storage-text" data-storage="${escapeHtml(row.path)}" tabindex="0" ${semantics} aria-label="${accessibleTitle}" data-fast-tooltip="${title}">${nameLabel}<span class="storage-value">${value}</span></span>${warning}</span>`;
   }).join('');
 }
 
 const STORAGE_CSS = `
 .cluster-storage{display:grid;gap:4px;margin:3px 0 0 -18px;min-width:0}
-.storage-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-left:18px;min-height:14px;font-size:10px;font-weight:400;min-width:0;cursor:help}
+.storage-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding-left:18px;min-height:14px;font-size:10px;font-weight:400;min-width:0}
+.storage-text{display:inline-flex;flex-wrap:wrap;gap:4px;max-width:100%;min-width:0;cursor:help}
+.storage-scan{position:absolute;left:0;top:0;width:14px;height:14px;border:0;padding:0;background:transparent;cursor:pointer}
 .storage-value{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .storage-name{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .storage-circle{position:absolute;left:0;top:0;display:block;width:14px;height:14px;border-radius:50%;background:conic-gradient(from 0deg,var(--storage-color) 0% var(--storage-fill),color-mix(in srgb,var(--vscode-foreground) 18%,transparent) var(--storage-fill) 100%)}
 .storage-over{position:absolute;left:0;top:0;display:flex;align-items:center;justify-content:center;width:14px;height:14px;font-size:12px;line-height:1}
 .storage-unknown{background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--vscode-foreground) 30%,transparent) 3px 5px)}
 .storage-stale .storage-value,.storage-stale .storage-circle,.storage-stale .storage-over{opacity:.65}
-.storage-warning{color:var(--vscode-editorWarning-foreground,#d9a400);margin-left:3px}.storage-row:focus-visible{outline:2px solid var(--vscode-focusBorder,#007fd4);outline-offset:1px}
+.storage-warning{color:var(--vscode-editorWarning-foreground,#d9a400);margin-left:3px}.storage-scan:focus-visible,.storage-text:focus-visible{outline:2px solid var(--vscode-focusBorder,#007fd4);outline-offset:1px}
 `;
 
 module.exports = { storageRows, STORAGE_CSS, formatBytes };

@@ -378,6 +378,16 @@ async function startBrowser() {
       return;
     }
     const [first, second, third] = args;
+    if (name === 'clusterWatcher.storageAnalysis') {
+      if (typeof first !== 'string' || !/^[a-f0-9]{64}$/.test(first)) return;
+      const analysis = document.getElementById('analysis-dialog');
+      const frame = analysis.querySelector('iframe');
+      frame.src = 'storage-analysis?id=' + first;
+      analysis.querySelector('#analysis-close').onclick = () => analysis.close();
+      analysis.onclose = () => frame.removeAttribute('src');
+      analysis.showModal();
+      return;
+    }
     if (name === 'clusterWatcher.archiveJob' || name === 'clusterWatcher.restoreJob') {
       const key = String(first || '');
       if (name === 'clusterWatcher.archiveJob') {

@@ -106,6 +106,8 @@ async function createDesktop({ settingsFile, initialize = true, show = true } = 
 
   const assets = {
     '/': ['browser.html', 'text/html'], '/assets/sidebar.js': ['browser-ui.js', 'text/javascript'],
+    '/storage-analysis': ['storage-analysis.html', 'text/html'],
+    '/storage-analysis.js': ['storage-analysis.js', 'text/javascript'],
     '/prompt.html': ['prompt.html', 'text/html'], '/prompt.js': ['prompt.js', 'text/javascript'],
   };
   protocol.handle('cluster-watcher', async (request) => {

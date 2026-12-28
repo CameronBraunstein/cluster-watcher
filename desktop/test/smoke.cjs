@@ -25,8 +25,14 @@ app.setPath('userData', root);
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); } catch (_error) { /* Chromium may still hold its temporary profile. */ } });
 const now = new Date().toISOString();
 const holds = [];
+let scanState = 'idle';
 const fixture = http.createServer((request, response) => {
   response.setHeader('Content-Type', 'application/json');
+  if (request.url.startsWith('/api/v1/storage-analysis/' + 'a'.repeat(64))) {
+    if (request.method === 'POST') scanState = request.url.endsWith('/start') ? 'running' : 'stopped';
+    response.end(JSON.stringify({ state: scanState, cluster: 'demo', path: '/scratch/project', progress: {}, page: null }));
+    return;
+  }
   if (request.method === 'POST' && request.url === '/api/v1/jobs/demo/42/hold') {
     let body = '';
     request.on('data', chunk => { body += chunk; });
@@ -43,7 +49,7 @@ const fixture = http.createServer((request, response) => {
       : request.url.startsWith('/api/v1/snapshot')
         ? { schema_version: '1.0', generated_at: now, clusters: [{ name: 'demo', reachable: true,
           error: 'Refresh timed out', error_since: now, last_success_at: now,
-          storage: [{ name: 'scratch', path: '/scratch/project', status: 'ok', metric: 'filesystem',
+          storage: [{ analysis_id: 'a'.repeat(64), name: 'scratch', path: '/scratch/project', status: 'ok', metric: 'filesystem',
             total_bytes: 147e12, used_bytes: 88.2e12, available_bytes: 58.8e12,
             used_percent: 60, updated_at: now, checked_at: now, stale: false, error: null,
             directory: { status: 'ok', used_bytes: 420e9, updated_at: now, error: null, stale: false },
@@ -86,6 +92,28 @@ void (async () => {
     console.log('Cluster Status keyboard navigation passed.');
     await assertStorageLayout(desktop.window.webContents);
     console.log('Storage layout passed.');
+    await desktop.window.webContents.executeJavaScript(`(async () => {
+      const dialog = document.querySelector('#analysis-dialog');
+      const open = () => document.querySelector('#status-frame').contentDocument.querySelector('.storage-scan').click();
+      const waitButton = async (id) => {
+        for (let i = 0; i < 80; i++) {
+          const b = dialog.querySelector('iframe').contentDocument?.getElementById(id);
+          if (dialog.open && b && !b.disabled) return b;
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw new Error('Storage analysis did not enable ' + id);
+      };
+      open();
+      (await waitButton('start')).click();
+      await waitButton('stop');
+      dialog.querySelector('#analysis-close').click();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      open();
+      (await waitButton('stop')).click();
+      await waitButton('start');
+      dialog.close();
+    })()`);
+    assert.equal(scanState, 'stopped');
     await assertCapacityLayout(desktop.window.webContents);
     console.log('Capacity layout passed.');
     await assertDashboardLayout(desktop.window.webContents);

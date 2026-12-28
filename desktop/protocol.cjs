@@ -11,6 +11,8 @@ function trustedSender(event, webContents) {
 
 /** Limit the renderer's API bridge to the existing dashboard's operations. */
 function allowedApi(method, pathname) {
+  if (/^\/api\/v1\/storage-analysis\/[0-9a-f]{64}$/.test(pathname)) return method === 'GET';
+  if (/^\/api\/v1\/storage-analysis\/[0-9a-f]{64}\/(start|stop)$/.test(pathname)) return method === 'POST';
   if (method === 'GET') return /^\/api\/v1\/(service|snapshot|sessions|config|jobs(?:\/[^/]+\/[^/]+\/(?:log|script))?)$/.test(pathname);
   if (method === 'PUT') return pathname === '/api/v1/config';
   if (method === 'POST') return /^\/api\/v1\/jobs\/[^/]+\/[^/]+\/(?:cancel|hold)$/.test(pathname);

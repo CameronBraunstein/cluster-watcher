@@ -14,6 +14,8 @@ esbuild.buildSync({ entryPoints: [path.join(root, 'vscode/browser-entry.js')],
   outfile: path.join(output, 'browser-ui.js'), bundle: true, platform: 'browser',
   format: 'iife', target: 'es2022', external: ['node:crypto'], legalComments: 'none' });
 for (const [source, target] of [
+  ['clusterwatcher/storage-analysis.html', 'storage-analysis.html'],
+  ['clusterwatcher/storage-analysis.js', 'storage-analysis.js'],
   ['clusterwatcher/browser.html', 'browser.html'], ['desktop/preload.cjs', 'preload.cjs'],
   ['desktop/prompt-preload.cjs', 'prompt-preload.cjs'], ['desktop/assets/prompt.html', 'prompt.html'],
   ['desktop/assets/prompt.js', 'prompt.js'], ['desktop/assets/icon.png', 'icon.png'],

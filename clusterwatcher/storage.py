@@ -1,7 +1,7 @@
 """Bounded SSH filesystem checks and an independent cache for dashboard storage.
 
 Dashboard polling uses filesystem capacity or explicitly configured user quotas.
-Directory scans never run. Failed checks retain the last successful reading.
+Automatic capacity checks never scan directories. Failed checks retain the last successful reading.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
@@ -17,6 +17,7 @@ import time
 from .models import Machine, StorageTarget
 from .ssh import run_remote
 from .storage_cache import StorageCache, storage_cache_key
+from .storage_analysis import StorageAnalysis
 from .storage_quota import collect_quota, quota_capacity
 
 _MOUNT_ROOT = "CLUSTER_WATCHER_DIRECTORY_MOUNT_ROOT"
@@ -136,7 +137,7 @@ def _update_reading(previous: dict, reading: dict, checked: str) -> dict:
 class StorageMonitor:
     """Publish each independent storage result without holding scheduler locks."""
 
-    def __init__(self, machines: list[Machine], cache_path: Path | None = None):
+    def __init__(self, machines: list[Machine], cache_path: Path | None = None, *, allow_analysis: bool = True):
         by_name = {machine.name: machine for machine in machines}
         self._targets = {}
         self._audiences = {}
@@ -161,8 +162,14 @@ class StorageMonitor:
                            "status": "loading", "stale": False, "error": None,
                            "updated_at": None, "checked_at": None}
                       for key, (m, t) in self._targets.items()}
-        for key in self._targets:
+        scan_targets = {}
+        for key, (machine, target) in self._targets.items():
+            if allow_analysis:
+                scan_id = storage_cache_key(machine, target, "analysis")
+                self._rows[key]["analysis_id"] = scan_id
+                scan_targets[scan_id] = (machine, target)
             self._restore(key)
+        self.analysis = StorageAnalysis(scan_targets)
 
     def _restore(self, key: tuple[str, str | None, str]) -> None:
         """Restore the selected source only; never reuse df as user quota space."""

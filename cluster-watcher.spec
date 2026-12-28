@@ -23,6 +23,8 @@ analysis = Analysis(
     datas=[
         (str(project_root / "clusterwatcher" / "browser.html"), "clusterwatcher"),
         (str(project_root / "clusterwatcher" / "browser-ui.js"), "clusterwatcher"),
+        *((str(project_root / "clusterwatcher" / name), "clusterwatcher")
+          for name in ("storage-analysis.html", "storage-analysis.js", "scan_worker.py")),
         (str(project_root / "pyproject.toml"), "."),
     ],
     hiddenimports=[],

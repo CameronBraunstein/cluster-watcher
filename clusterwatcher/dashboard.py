@@ -47,7 +47,7 @@ from .wait_probes import (
 class StatusStore:
     """Thread-safe cache periodically populated by scheduler-specific collectors."""
 
-    def __init__(self, machines: list[Machine], timeout: int, include_jobs: bool, refresh_seconds: int, wait_threshold_minutes: tuple[int, ...] = DEFAULT_WAIT_THRESHOLD_MINUTES, jobs_api_enabled: bool = False, command_api_enabled: bool = False, config_path: Path | None = None):
+    def __init__(self, machines: list[Machine], timeout: int, include_jobs: bool, refresh_seconds: int, wait_threshold_minutes: tuple[int, ...] = DEFAULT_WAIT_THRESHOLD_MINUTES, jobs_api_enabled: bool = False, command_api_enabled: bool = False, config_path: Path | None = None, *, allow_analysis: bool = True):
         self.machines, self.timeout = machines, timeout
         self.include_jobs, self.refresh_seconds = include_jobs, refresh_seconds
         self.wait_threshold_minutes = wait_threshold_minutes
@@ -61,7 +61,7 @@ class StatusStore:
         self._updated_at: str | None = None
         self._capacity_collected: dict[str, float] = {}
         self._document_cache: dict[str, tuple[bytes, str, object]] = {}
-        self.storage = StorageMonitor(machines, default_storage_cache_path(config_path) if config_path else None)
+        self.storage = StorageMonitor(machines, default_storage_cache_path(config_path) if config_path else None, allow_analysis=allow_analysis)
         self._service_started_at = datetime.now(timezone.utc).isoformat()
         self.job_service = JobService(machines, timeout, refresh_seconds, self.statuses) if jobs_api_enabled else None
         self.session_service = RemoteCommandService(machines, timeout)
@@ -440,6 +440,21 @@ def make_handler(store: StatusStore, *, public_status: bool = False):
             elif path == "/assets/sidebar.js":
                 body, content_type, code = browser_bundle(), "application/javascript; charset=utf-8", 200
                 extra_headers["Cache-Control"] = "no-store"
+            elif path in ("/storage-analysis", "/storage-analysis.js") and not public_status:
+                asset = "storage-analysis.html" if path == "/storage-analysis" else "storage-analysis.js"
+                body = Path(__file__).with_name(asset).read_bytes()
+                content_type = "text/html; charset=utf-8" if asset.endswith(".html") else "application/javascript"
+                code = 200
+                extra_headers.update({"Cache-Control": "no-store", "Content-Security-Policy":
+                    "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'"})
+            elif not public_status and (match := re.fullmatch(r"/api/v1/storage-analysis/([a-f0-9]{64})", path)):
+                try:
+                    page = int(query.get("page", ["0"])[0])
+                    reading = store.storage.analysis.snapshot(match[1], page)
+                    body, content_type, code = json.dumps(reading).encode(), "application/json", 200
+                except (KeyError, ValueError):
+                    body, content_type, code, _ = self._json_error("Unknown storage or invalid page", 404, {})
+                extra_headers["Cache-Control"] = "no-store"
             elif path == "/legacy":
                 body, content_type, code = PAGE.encode(), "text/html; charset=utf-8", 200
             elif path == "/api/status":
@@ -532,6 +547,8 @@ def make_handler(store: StatusStore, *, public_status: bool = False):
                 body, content_type, code, response_headers = self._hold_response(
                     unquote(match.group(1)), unquote(match.group(2))
                 )
+            elif not public_status and (match := re.fullmatch(r"/api/v1/storage-analysis/([a-f0-9]{64})/(start|stop)", path)):
+                body, content_type, code, response_headers = self._analysis_action(match[1], match[2])
             elif path == "/api/v1/commands":
                 body, content_type, code, response_headers = self._command_response()
             elif path == "/api/v1/shutdown":
@@ -603,6 +620,29 @@ def make_handler(store: StatusStore, *, public_status: bool = False):
             except ConnectionError:
                 # The peer has gone away; there is no response left to send.
                 return
+
+        def _analysis_action(self, key: str, action: str) -> tuple[bytes, str, int, dict[str, str]]:
+            """Accept only a small JSON request for an already-configured storage ID."""
+            if self.headers.get_content_type() != "application/json":
+                return self._json_error("JSON request required", 415, {})
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+                if not 1 <= length <= 1024:
+                    return self._json_error("Expected a small JSON object", 413, {})
+                if json.loads(self.rfile.read(length)) != {}:
+                    return self._json_error("Expected an empty JSON object", 400, {})
+            except (UnicodeError, ValueError):
+                return self._json_error("Invalid JSON request", 400, {})
+            try:
+                if action == "start":
+                    store.storage.analysis.start(key)
+                else:
+                    store.storage.analysis.stop(key)
+            except KeyError:
+                return self._json_error("Unknown storage", 404, {})
+            except ValueError as exc:
+                return self._json_error(str(exc), 409, {})
+            return b"{}", "application/json", 202, {}
 
         def _sessions_response(self) -> tuple[bytes, str, int, dict[str, str]]:
             """Serve cached control-master state to loopback clients only."""
@@ -869,7 +909,7 @@ def serve(
             print(f"Could not establish reusable SSH session for {machine.name}: {error}", file=sys.stderr)
     store = StatusStore(
         machines, timeout, include_jobs, refresh_seconds, wait_threshold_minutes,
-        jobs_api_enabled, command_api_enabled, config_path,
+        jobs_api_enabled, command_api_enabled, config_path, allow_analysis=is_loopback_host(host),
     )
     stop = threading.Event()
     threading.Thread(target=store.run_forever, args=(stop,), name="cluster-refresh", daemon=True).start()
@@ -911,5 +951,6 @@ def serve(
     finally:
         stop.set()
         server.shutdown()
+        store.storage.analysis.close()
         server.server_close()
     return 0

@@ -289,10 +289,26 @@ path = "/scratch/inf0/user/cbraunst"     # Absolute remote path
 # timeout_seconds = 10                 # Default: ten seconds; range 1–120
 ```
 
-By default, filesystem capacity is checked using `df -Pk`. **No recursive
-directory scans run**, even if older configuration contains `directory_usage`,
+By default, filesystem capacity is checked using `df -Pk`. **Regular refreshes never scan directories**, even if older configuration contains `directory_usage`,
 `directory_refresh_seconds`, or `directory_timeout_seconds`. Those legacy scan
 options are accepted but ignored and can be removed.
+
+**Analyze disk usage on demand.** Click the storage circle (or quota warning ❗), or
+focus it with Tab and press Enter. Choose **Start scan** to inspect allocated disk
+space below that configured path. Open a directory to see its largest files and
+subdirectories, sorted by size. **Up one directory** takes you back. The browser
+and desktop open a dialog; VS Code opens the analysis in your browser.
+
+You can close the window or dashboard while a scan runs. Reopen the circle to
+see progress or the saved result, choose **Stop scan** to interrupt it, or
+**Scan again** to replace the result. Shared storage entries use one scan.
+The backend keeps results in RAM until it restarts. A scan reads the tree once
+on the configured Linux collector using Python 3.7+ and your existing SSH access. It
+counts allocated blocks on one filesystem, counts hard-linked file contents
+once, and skips unreadable entries. Its total can differ from filesystem or
+quota usage. The explorer retains up to 64 entries per directory, with a
+bounded number of browsable directories per depth. Totals include the smaller
+entries. This feature is available on a loopback service, including over a tunnel.
 
 For personal user quotas, set `usage_source = "quota"` on the storage entry:
 
@@ -332,7 +348,7 @@ bytes per KB) are selected separately for each value. Space is formatted with
 **three significant digits**: `144 GB`, `27.4 GB`, `27.0 GB`, `3.52 GB`.
 Zero is displayed as `0 B`; API values remain exact byte counts.
 
-Hover over the circle/row, or focus it with Tab, for exactly four lines:
+Hover over the storage text, or focus it with Tab, for exactly four lines:
 the full configured path, **Used**, **Available**, and **Total** capacity.
 Refresh errors have a separate warning-icon tooltip. The circle fills clockwise
 from twelve o'clock using the existing green–yellow–red gradient (green at 0%,
